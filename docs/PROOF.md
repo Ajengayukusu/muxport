@@ -62,11 +62,11 @@ https://stellar.expert/explorer/testnet/tx/
   and matched the operator state.
 - MCP: initialize and tools/list over stdio returned the six MuxPort tools.
 
-## Not yet done
+## Not yet done at that point, all closed later in this log
 
 - Public repo. Waiting for Ajeng approval to publish.
 - Live hosted demo URL. The demo runs locally today.
-- Demo video. Optional in the rules, planned before freeze.
+- Demo video. Optional in the rules, later published, see final section.
 - DoraHacks registration and BUIDL submission. Fields go to Ajeng first.
 
 ## Proof of liabilities upgrade, 20 Dec 2026
@@ -139,8 +139,8 @@ Tests after the upgrade:
   Docker itself is not installed on the build VM, so the image
   build is not yet proven. See docs/DEPLOY.md.
 
-Still not done at that point: public repo, hosted public URL,
-demo video, DoraHacks registration and BUIDL submission.
+Still not done at that point, all closed later except BUIDL submission:
+public repo, hosted public URL, demo video, DoraHacks registration.
 Ceiling re-rated in docs/JUDGE-REVIEW.md at about 78 of 100, not
 a podium claim.
 
@@ -231,3 +231,21 @@ the contract rejects both, error 7 and error 6, verified with the
 same simulation calls the page makes. The USDC epoch proof button
 reads the USDC vault root from chain and verifies account 3001
 inclusion in the browser.
+
+## Public surfaces, 20 Dec 2026
+
+- Live demo: https://ajengayukusu.github.io/muxport/, real testnet
+  payments from the judge browser, operator attack panel and USDC
+  epoch proof clickable, no wallet and no server.
+- Source: https://github.com/Ajengayukusu/muxport, public, MIT.
+- Demo video: https://youtu.be/0d_7II1go2U, public, 1:23, title
+  "MuxPort: One Soroban Vault, Every Customer Gets Their Own Deposit
+  Address".
+- DoraHacks registration completed 20 Dec 2026. BUIDL not submitted
+  yet, fields go to Ajeng column by column first.
+- Tests: 26 TypeScript tests, 5 SDK tests, 12 contract tests,
+  TypeScript compiler clean.
+- Honest limits unchanged: testnet only, not audited, no real
+  funds, no pilot partner, custodial by design, omission from a
+  new liabilities root is detectable by the omitted customer, not
+  prevented.
