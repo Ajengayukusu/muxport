@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@stellar/stellar-sdk": "17.5.0",
+    "zod": "^3.25.0"
+  },
+  "description": "MuxPort: one Soroban vault, many virtual deposit accounts. Muxed contract addresses (CAP-84) with fail-closed reconciliation.",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "name": "muxport",
+  "private": true,
+  "scripts": {
+    "mcp": "tsx src/mcp.ts",
+    "proof": "tsx scripts/proof.ts",
+    "spike": "node scripts/spike.mjs",
+    "start": "tsx src/server.ts",
+    "test": "tsx --test test/engine.test.ts test/receipts.test.ts test/liabilities.test.ts",
+    "verify": "tsx scripts/verify.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start:prod": "node dist/server.js",
+    "rebuild-state": "tsx scripts/rebuild-state.ts",
+    "build:pages": "esbuild src/pages.ts --bundle --minify --format=iife --outfile=docs/pages.js"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

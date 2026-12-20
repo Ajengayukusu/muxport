@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuxPort Manifest Ledger</title>
+<meta name="description" content="One Soroban vault, every customer gets their own deposit address. Live Stellar testnet demo, no wallet needed.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="10" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M3 24h42M15 10v28M33 10v28" stroke="currentColor" stroke-width="3"/></svg>
+    <div>
+      <h1>MuxPort</h1>
+      <p class="tagline">One vault. Every customer gets their own deposit address.</p>
+    </div>
+  </div>
+  <div class="masthead-meta">
+    <span>Stellar testnet, live in your browser</span>
+    <span id="vault-id" class="mono">vault loading</span>
+    <span id="vault-balance">create a payer to read the pooled balance</span>
+  </div>
+</header>
+
+<main>
+  <section class="manifest" aria-label="How it works">
+    <ol class="steps">
+      <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
+      <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
+      <li><strong>Pay</strong> the W address. The transfer event carries the customer ID, and MuxPort credits only an exact, on-time payment.</li>
+      <li><strong>Fail closed.</strong> Wrong amount, duplicate, expired, or unknown ID goes to the refund queue, never to the wrong customer.</li>
+      <li><strong>Prove solvency.</strong> The operator publishes a Merkle sum root of every virtual balance on chain. Verify a balance is inside it, and the vault cannot withdraw below the total owed.</li>
+    </ol>
+  </section>
+
+  <section class="columns">
+    <div class="controls">
+      <h2>Harbor desk</h2>
+      <p class="hint">No wallet, no server. Your browser creates a fresh testnet payer, Friendbot funds it, and every payment below is a real Stellar testnet transaction you sign locally.</p>
+      <button id="create-payer" class="primary">Create my testnet payer and account</button>
+      <p id="payer-id" class="hint mono small"></p>
+      <div id="account-box" class="account-box" hidden>
+        <p>Virtual account <strong id="account-id"></strong></p>
+        <p class="mono small" id="account-w"></p>
+        <p>Virtual balance <strong id="account-balance">0 XLM</strong></p>
+      </div>
+      <label>Expected amount (XLM)
+        <input id="amount" type="number" value="2" min="0.1" max="5" step="0.1">
+      </label>
+      <button id="expect" disabled>Register expectation</button>
+      <button id="pay-exact" class="primary" disabled>Pay exact amount</button>
+
+      <h2>Attack the ledger</h2>
+      <p class="hint">Each attack sends a real testnet payment from your payer. Watch it fail closed in the manifest.</p>
+      <button id="attack-wrong" disabled>Pay wrong amount</button>
+      <button id="attack-duplicate" disabled>Pay again after credit</button>
+      <button id="attack-unknown" disabled>Pay an unknown ID</button>
+
+      <h2>Proof of liabilities</h2>
+      <p class="hint">Read the Merkle sum root the operator published to the vault contract, then verify a customer balance is inside it.</p>
+      <button id="verify-liabilities" disabled>Verify liabilities proof</button>
+      <p id="status" role="status"></p>
+    </div>
+
+    <div class="ledger">
+      <h2>Manifest</h2>
+      <div id="manifest" class="rows"><p class="empty">No deposits yet. Create your payer and pay your account.</p></div>
+      <h2>Operator proof, already on chain</h2>
+      <div class="rows">
+        <div class="row">
+          <span class="stamp credited">credited</span>
+          <span class="detail">ID 2001 paid 2 XLM exact, credited 2 XLM, signed receipt issued by the operator engine</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/91952089e11f2fb7aa7f0c998b155d8986401c04ab294442691dac3f7eb101d7" target="_blank" rel="noreferrer">91952089...101d7</a></span>
+        </div>
+        <div class="row">
+          <span class="stamp duplicate">duplicate</span>
+          <span class="detail">ID 2001 paid again, fail closed, operator refunded the duplicate in full</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/f31400910b50655cb88bdaf6d41e9c0a7d7898eac8eaab2072025e0d538957ef" target="_blank" rel="noreferrer">refund f3140091...57ef</a></span>
+        </div>
+        <div class="row">
+          <span class="stamp unmatched">unmatched</span>
+          <span class="detail">ID 999999 paid 1 XLM, never guessed, sits in the operator refund queue</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/940d2a6ed96d741e4e8251d63337a33dcd41ad19d99f1045524b65f90a42efa9" target="_blank" rel="noreferrer">940d2a6e...efa9</a></span>
+        </div>
+        <div class="row">
+          <span class="stamp credited">epoch 3</span>
+          <span class="detail">Operator published the liabilities root: 7 XLM owed to 4 accounts, pooled balance above the total, withdraw below it blocked on chain</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/e6cf43e74f82a259326345445d940ae3080d57e0abb7ee0dbbf90216ae3367ec" target="_blank" rel="noreferrer">e6cf43e7...3367ec</a></span>
+        </div>
+        <div class="row">
+          <span class="stamp credited">surplus</span>
+          <span class="detail">Operator withdrew 0.5 XLM of surplus only. One stroop into customer money is rejected by the contract solvency lock</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/703249b3aff6200467cdd5fe4f99189d6eee7e86d49e0310dedcbb078936bdcf" target="_blank" rel="noreferrer">703249b3...936bdcf</a></span>
+        </div>
+      </div>
+      <p class="hint">Refund, publish root, and withdraw are operator steps signed with the admin key, so this public page shows their real transactions instead of pretending you can run them. Your demo account is issued in your browser, not by the operator, so when the operator syncs chain events your deposits land in the refund queue as unmatched. That is the fail-closed rule working on real money movement, and the operator demo in the repo drives the full issued-account cycle on your own vault.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Testnet only. Not audited. No real funds. The vault is custodial: the operator key can withdraw the surplus and can publish a root that omits a customer, but that customer inclusion proof then fails against the on-chain root, so the omission is detectable, and withdraw below the published total is blocked on chain. MuxPort proves deposit attribution and published solvency, not trustlessness.</p>
+    <p class="mono small">vault CAB4JOFBSJR2HOVQ6AHYDJNKMYV54SR6A5HUCMG44CUTRSMQZ7GY4NAB deploy tx <a href="https://stellar.expert/explorer/testnet/tx/de1e34eedde86f0f6663e14d2542d2e3a1ed3932240e3a37d97710b5cff42eca" target="_blank" rel="noreferrer">de1e34ee...42eca</a> source <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">github.com/Ajengayukusu/muxport</a></p>
+  </footer>
+</main>
+<script src="pages.js"></script>
+</body>
+</html>

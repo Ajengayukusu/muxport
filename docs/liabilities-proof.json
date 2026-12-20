@@ -1,0 +1,75 @@
+{
+  "epoch": 3,
+  "txHash": "e6cf43e74f82a259326345445d940ae3080d57e0abb7ee0dbbf90216ae3367ec",
+  "root": "d6f1eb76b802e7839ae358aa42bf56a2c64b58137197cc086fb2956fddb977b7",
+  "total": "70000000",
+  "count": 4,
+  "leaves": [
+    {
+      "muxedId": "2001",
+      "balance": "20000000"
+    },
+    {
+      "muxedId": "2002",
+      "balance": "30000000"
+    },
+    {
+      "muxedId": "2003",
+      "balance": "20000000"
+    },
+    {
+      "muxedId": "2004",
+      "balance": "0"
+    }
+  ],
+  "proofs": {
+    "2001": [
+      {
+        "siblingHash": "8c306faa9f0b639382f6641c08a01c81bac3e7a45d629ff4c01451c36818e5c0",
+        "siblingSum": "30000000",
+        "side": "right"
+      },
+      {
+        "siblingHash": "727895c2add1a281beb908f243da2f741200568a72db9990d92c045ff4879eab",
+        "siblingSum": "20000000",
+        "side": "right"
+      }
+    ],
+    "2002": [
+      {
+        "siblingHash": "b76d42d8e57b3028555ac6a740549cc88a0be7dc8328998dfabf5580fa9d4d59",
+        "siblingSum": "20000000",
+        "side": "left"
+      },
+      {
+        "siblingHash": "727895c2add1a281beb908f243da2f741200568a72db9990d92c045ff4879eab",
+        "siblingSum": "20000000",
+        "side": "right"
+      }
+    ],
+    "2003": [
+      {
+        "siblingHash": "de312587c64492f0fe4d0fdeb08026772977f86c01f709512b32edda92117d04",
+        "siblingSum": "0",
+        "side": "right"
+      },
+      {
+        "siblingHash": "fde35846260d736dfb704c6b9c92586e1b665cb6ba3c764322b3d1f84d1bdf22",
+        "siblingSum": "50000000",
+        "side": "left"
+      }
+    ],
+    "2004": [
+      {
+        "siblingHash": "2801f2d66e98185954ba5f96039889f8f6b1c60b2e7ee4d5bfcd169dfeb6cac2",
+        "siblingSum": "20000000",
+        "side": "left"
+      },
+      {
+        "siblingHash": "fde35846260d736dfb704c6b9c92586e1b665cb6ba3c764322b3d1f84d1bdf22",
+        "siblingSum": "50000000",
+        "side": "left"
+      }
+    ]
+  }
+}

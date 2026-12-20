@@ -1,0 +1,9 @@
+node_modules/
+target/
+.secrets/
+data/
+dist/
+*.log
+.DS_Store
+BLUEPRINT.md
+docs/BUIDL-DRAFT.md

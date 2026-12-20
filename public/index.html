@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuxPort Manifest Ledger</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="10" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M3 24h42M15 10v28M33 10v28" stroke="currentColor" stroke-width="3"/></svg>
+    <div>
+      <h1>MuxPort</h1>
+      <p class="tagline">One vault. Every customer gets their own deposit address.</p>
+    </div>
+  </div>
+  <div class="masthead-meta">
+    <span>Stellar testnet</span>
+    <span id="vault-id" class="mono">vault loading</span>
+    <span id="vault-balance">pooled balance loading</span>
+  </div>
+</header>
+
+<main>
+  <section class="manifest" aria-label="How it works">
+    <ol class="steps">
+      <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
+      <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
+      <li><strong>Pay</strong> the W address. The transfer event carries the customer ID, and MuxPort credits only an exact, on-time payment.</li>
+      <li><strong>Fail closed.</strong> Wrong amount, duplicate, expired, or unknown ID goes to the refund queue, never to the wrong customer.</li>
+      <li><strong>Prove solvency.</strong> The operator publishes a Merkle sum root of every virtual balance on chain. Verify your own balance is inside it, and the vault cannot withdraw below the total owed.</li>
+    </ol>
+  </section>
+
+  <section class="columns">
+    <div class="controls">
+      <h2>Harbor desk</h2>
+      <label>Customer name
+        <input id="customer" value="Ada" maxlength="40">
+      </label>
+      <button id="create-account" class="primary">Issue virtual account</button>
+      <div id="account-box" class="account-box" hidden>
+        <p>Virtual account <strong id="account-id"></strong></p>
+        <p class="mono small" id="account-w"></p>
+        <p>Virtual balance <strong id="account-balance">0 XLM</strong></p>
+      </div>
+      <label>Expected amount (XLM)
+        <input id="amount" type="number" value="2" min="0.1" step="0.1">
+      </label>
+      <button id="expect" disabled>Register expectation</button>
+      <button id="pay-exact" class="primary" disabled>Pay exact amount</button>
+
+      <h2>Attack the ledger</h2>
+      <p class="hint">Each attack sends a real testnet payment. Watch it fail closed.</p>
+      <button id="attack-wrong" disabled>Pay wrong amount</button>
+      <button id="attack-duplicate" disabled>Pay again after credit</button>
+      <button id="attack-expired" disabled>Pay an expired expectation</button>
+      <button id="attack-unknown">Pay an unknown ID</button>
+      <button id="attack-replay" disabled>Replay the signed receipt</button>
+
+      <h2>Proof of liabilities</h2>
+      <p class="hint">Publish the Merkle sum root of all virtual balances to the vault contract, then check your own account against the on-chain root.</p>
+      <button id="publish-liabilities" class="primary">Publish liabilities root</button>
+      <button id="verify-balance" disabled>Verify my balance</button>
+      <button id="attack-hide" disabled>Attack: hide my balance</button>
+      <button id="attack-inflate">Attack: inflate total owed</button>
+      <button id="attack-drain" disabled>Attack: drain below liabilities</button>
+      <p id="status" role="status"></p>
+    </div>
+
+    <div class="ledger">
+      <h2>Manifest</h2>
+      <div id="deposits" class="rows"></div>
+      <h2>Refund queue</h2>
+      <div id="refunds" class="rows"></div>
+      <h2>Signed receipts</h2>
+      <div id="receipts" class="rows"></div>
+      <h2>Liabilities proof</h2>
+      <div id="liabilities" class="rows"></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Testnet only. Not audited. The vault is custodial: the operator key can withdraw the pooled balance. MuxPort proves attribution and published solvency, not trustlessness. A cheating operator can omit a customer from the root, but that customer inclusion proof then fails on chain, so the omission is detectable. Virtual balances recompute from chain events with the shipped verifier.</p>
+    <p id="proof-links" class="mono small"></p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
