@@ -39,6 +39,7 @@ let muxedId: bigint | null = null;
 let expected: bigint | null = null;
 let credited = false;
 let balance = 0n;
+let lastPooledBalance: bigint | null = null;
 
 function muxedContractAddress(vault: string, id: bigint): string {
   const packed = new Uint8Array(40);
@@ -154,6 +155,7 @@ async function readTransferEvent(hash: string, ledger: number) {
 /** Pay a W address, read the event back, reconcile fail closed. */
 async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   if (!payer) throw new Error("create your testnet payer first");
+  const pooledBefore = lastPooledBalance ?? (await refreshPooledBalance());
   const wAddress = muxedContractAddress(VAULT, id);
   const { hash, ledger } = await invoke("transfer", [
     new Address(payer.publicKey()).toScVal(),
@@ -164,7 +166,7 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   if (event.muxedId !== id || event.amount !== amount) {
     throw new Error("event readback does not match the payment");
   }
-  await refreshPooledBalance();
+  await refreshPooledBalanceUntil(pooledBefore + amount);
   if (id !== muxedId) {
     addRow("unmatched", "unmatched", `ID ${id} paid ${xlm(amount)}, credited 0 XLM, refund queued for the operator. Never guessed.`, hash);
     setStatus(`${label} Event carries to_muxed_id ${id}. Unknown ID, fail closed into the refund queue.`);
@@ -190,7 +192,24 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
 /** Read the pooled vault balance fresh from chain and update the header. */
 async function refreshPooledBalance(): Promise<bigint> {
   const pooled = BigInt(String(await simulate("balance")));
+  lastPooledBalance = pooled;
   $("vault-balance").textContent = `pooled balance ${xlm(pooled)}`;
+  return pooled;
+}
+
+/**
+ * After a payment, the simulation RPC can lag one ledger behind the
+ * transfer event, so a single read shows the pre-payment balance.
+ * Re-read from chain until the pooled balance reaches the expected
+ * minimum, or a bounded number of attempts runs out. The header only
+ * ever shows values read from chain, never a locally summed figure.
+ */
+async function refreshPooledBalanceUntil(minimum: bigint): Promise<bigint> {
+  let pooled = await refreshPooledBalance();
+  for (let attempt = 0; attempt < 12 && pooled < minimum; attempt++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    pooled = await refreshPooledBalance();
+  }
   return pooled;
 }
 
