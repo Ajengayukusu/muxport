@@ -182,3 +182,52 @@ virtual account 463848064:
 - Liabilities epoch 3 read from the contract, root
   d6f1eb76b802e7839ae358aa42bf56a2c64b58137197cc086fb2956fddb977b7,
   total 70000000 stroops, account 2001 inclusion verified true.
+
+
+## Second asset, SDK, and operator attack panel, 20 Dec 2026
+
+Circle USDC on Stellar testnet, issuer
+GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 and SAC
+CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA, verified
+against Circle and Stellar developer docs. Its own vault contract
+CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP, deploy tx
+62af7e19ced900fdfd2fea40447a51106ba085c6dd49c440c1e44dff1097863d,
+initialize tx
+9e5da543c94ba14e0124330efb1b55bc84d74e36554d496ce0d93fcae4377dda.
+Payer trustline tx
+b5eb948c5e66e0394d34ef094a6090d5970d224a96a7bbbc8d2f071469f7cfb0,
+bought 20 USDC on the SDEX in tx
+4f59a42f574525366c57a56e48e3bec98024dba8b19d5c4075d8b44355c0b505.
+Exact 5 USDC to account 3001 W address
+WAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHKAAAAAAAAAALXFFJK
+credited in tx
+5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659.
+Duplicate 5 USDC failed closed in tx
+f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277,
+credited 0, refund queued 50000000 units, reconciled from RPC
+events alone. USDC liabilities epoch 1 published in tx
+042d5726b69b71f532751a9e8a21c9e8827d45d46e84c74c919bb94592426cb9,
+root e4efc51810a4cc70a511e3925498aa4ef459b863fd647e87805b118cff2c0aac,
+5 USDC owed to 2 accounts against 10 USDC pooled, account 3001
+inclusion verified true. Inflate simulation rejected with contract
+error 7, drain simulation rejected with contract error 6. Machine
+readable log: docs/usdc-proof.json. Rerun: npm run proof:usdc.
+
+Client SDK in packages/sdk (@muxport/sdk): issue virtual account,
+expect payment, reconcile fail closed, pay, read liabilities, verify
+liabilities, for XLM and USDC. Not published to npm. Install from
+the repo tarball per packages/sdk/README.md. Verified: 5 SDK tests
+green including a live USDC liabilities read, the bundled example
+runs, and a clean consumer project installed the packed tarball and
+read the USDC epoch from chain.
+
+Operator attack panel on the public demo: hide a customer balance is
+recomputed in the judge browser from the published epoch leaves and
+the victim inclusion proof fails against the cheating root, which is
+detection, not prevention. Inflate total owed and drain one stroop
+below liabilities are simulated against the vault contract as the
+admin public account, no secret, no signature, nothing sent, and
+the contract rejects both, error 7 and error 6, verified with the
+same simulation calls the page makes. The USDC epoch proof button
+reads the USDC vault root from chain and verifies account 3001
+inclusion in the browser.

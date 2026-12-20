@@ -115,9 +115,10 @@ export async function payVirtualAccount(
   vaultContractId: string,
   muxedId: bigint,
   amountStroops: bigint,
+  sacId: string = nativeSacId(),
 ): Promise<{ hash: string; ledger: number; wAddress: string }> {
   const wAddress = muxedContractAddress(vaultContractId, muxedId);
-  const result = await invokeContract(payer, nativeSacId(), "transfer", [
+  const result = await invokeContract(payer, sacId, "transfer", [
     new Address(payer.publicKey()).toScVal(),
     new Address(wAddress).toScVal(),
     nativeToScVal(amountStroops, { type: "i128" }),
@@ -274,6 +275,7 @@ export async function vaultBalanceAs(
 export async function fetchVaultDeposits(
   vaultContractId: string,
   startLedger: number,
+  sacId: string = nativeSacId(),
 ): Promise<DepositEvent[]> {
   const server = rpcServer();
   const deposits: DepositEvent[] = [];
@@ -282,7 +284,7 @@ export async function fetchVaultDeposits(
     const filters: rpc.Api.EventFilter[] = [
       {
         type: "contract",
-        contractIds: [nativeSacId()],
+        contractIds: [sacId],
         // First topic is the symbol "transfer", base64 XDR.
         topics: [["AAAADwAAAAh0cmFuc2Zlcg==", "*", "*", "*"]],
       },

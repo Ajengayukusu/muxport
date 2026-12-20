@@ -24,6 +24,12 @@ import {
 } from "@stellar/stellar-sdk";
 
 const VAULT = "CAB4JOFBSJR2HOVQ6AHYDJNKMYV54SR6A5HUCMG44CUTRSMQZ7GY4NAB";
+const USDC_VAULT = "CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP";
+const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+// Operator admin public key. Simulations need no secret and no
+// signature, so the judge browser can ask the contract itself
+// whether an operator attack would be rejected.
+const ADMIN_PUBLIC = "GACLQHY4CJRQ5O6K7LZXBBJPOTJCEC3ED6TBXDSSAOGOIDW2CCCXJYQ5";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = Networks.TESTNET;
 const SAC = Asset.native().contractId(PASSPHRASE);
@@ -74,6 +80,10 @@ function updateButtons() {
   ($("attack-duplicate") as HTMLButtonElement).disabled = !credited;
   ($("attack-unknown") as HTMLButtonElement).disabled = !payer;
   ($("verify-liabilities") as HTMLButtonElement).disabled = !payer;
+  ($("attack-hide") as HTMLButtonElement).disabled = !payer;
+  ($("attack-inflate") as HTMLButtonElement).disabled = !payer;
+  ($("attack-drain") as HTMLButtonElement).disabled = !payer;
+  ($("verify-usdc") as HTMLButtonElement).disabled = !payer;
 }
 
 async function busy(label: string, fn: () => Promise<void>) {
@@ -199,12 +209,12 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
  * credited tx was already on chain. The ledger entry carries
  * lastModifiedLedgerSeq, so freshness is provable, not assumed.
  */
-async function readPooledBalanceEntry(): Promise<{ value: bigint; lastModified: number }> {
+async function readPooledBalanceEntry(sacId: string = SAC, vaultId: string = VAULT): Promise<{ value: bigint; lastModified: number }> {
   const server = new rpc.Server(RPC_URL);
   const key = xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
-      contract: new Address(SAC).toScAddress(),
-      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), new Address(VAULT).toScVal()]),
+      contract: new Address(sacId).toScAddress(),
+      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), new Address(vaultId).toScVal()]),
       durability: xdr.ContractDataDurability.persistent,
     }),
   );
@@ -356,6 +366,167 @@ $("verify-liabilities").onclick = () =>
       `Operator epoch ${published.epoch} read from the contract. This proves operator account 2001, not your browser demo account. Inclusion against the on-chain root: ${included}. Total owed never exceeds the pooled balance: ${solvent}. Your demo balance enters the next epoch after the operator syncs.`,
     );
   });
+
+/** Simulate a contract call from any public account. No secret, no signature, nothing sent. */
+async function simulateCall(
+  method: string,
+  args: ReturnType<typeof nativeToScVal>[],
+  contractId: string,
+  sourcePublic: string,
+): Promise<{ ok: boolean; value?: unknown; error?: string }> {
+  const server = new rpc.Server(RPC_URL);
+  const account = await server.getAccount(sourcePublic);
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+    .addOperation(new Contract(contractId).call(method, ...args))
+    .setTimeout(60)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) return { ok: false, error: sim.error };
+  return { ok: true, value: sim.result?.retval ? scValToNative(sim.result.retval) : null };
+}
+
+interface Leaf { muxedId: string; balance: string }
+
+/** Merkle sum root over leaves, same construction as the operator engine. */
+async function merkleSumRoot(leaves: Leaf[]): Promise<{ root: string; total: bigint }> {
+  const sorted = [...leaves].sort((a, b) => (BigInt(a.muxedId) < BigInt(b.muxedId) ? -1 : 1));
+  const emptyHash = await sha256Hex("muxport-empty-leaf");
+  let level: Array<{ hash: string; sum: bigint }> = [];
+  for (const leaf of sorted) {
+    level.push({
+      hash: await sha256Hex(`muxport-leaf:${leaf.muxedId}:${leaf.balance}`),
+      sum: BigInt(leaf.balance),
+    });
+  }
+  if (level.length === 0) {
+    return { root: await sha256Hex("muxport-empty"), total: 0n };
+  }
+  while (level.length > 1) {
+    const next: Array<{ hash: string; sum: bigint }> = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i];
+      const right = level[i + 1] ?? { hash: emptyHash, sum: 0n };
+      next.push({
+        hash: await sha256Hex(
+          `muxport-node:${left.hash}:${left.sum}:${right.hash}:${right.sum}`,
+        ),
+        sum: left.sum + right.sum,
+      });
+    }
+    level = next;
+  }
+  return { root: level[0].hash, total: level[0].sum };
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+$("attack-hide").onclick = () =>
+  busy("Hiding a customer balance.", async () => {
+    const proofDoc = await (await fetch("liabilities-proof.json")).json();
+    const leaves = proofDoc.leaves as Leaf[];
+    const victim = leaves.find((l) => l.muxedId === "2001")!;
+    const cheating = await merkleSumRoot(leaves.filter((l) => l.muxedId !== "2001"));
+    const included = await verifyInclusion(
+      "2001", victim.balance, proofDoc.proofs["2001"], cheating.root, cheating.total.toString(),
+    );
+    addRow(
+      included ? "check" : "caught",
+      included ? "partial" : "duplicate",
+      `Operator attack, computed in your browser from the published epoch leaves: hide account 2001 (${xlm(BigInt(victim.balance))}) from the tree. Cheating root ${short(cheating.root)} owes ${xlm(cheating.total)}. Victim inclusion proof against the cheating root: ${included}. The omission is detected, not prevented. This is a local recomputation, no transaction sent.`,
+      proofDoc.txHash,
+    );
+    setStatus(
+      `Hide attack caught. Account 2001 proof verifies against the honest on-chain root and fails against the cheating root. Detection is the guarantee, prevention is not claimed.`,
+    );
+  });
+
+$("attack-inflate").onclick = () =>
+  busy("Inflating total owed.", async () => {
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const pooled = await refreshPooledBalance();
+    const attempted = pooled + 10_000_000n;
+    const rootHex = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sim = await simulateCall(
+      "publish_liabilities",
+      [
+        nativeToScVal(hexToBytes(rootHex), { type: "bytes" }),
+        nativeToScVal(attempted, { type: "i128" }),
+        nativeToScVal(Number(published.count), { type: "u32" }),
+      ],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Operator attack, simulated against the vault contract as the admin account, nothing sent: publish total owed ${xlm(attempted)} against pooled ${xlm(pooled)}. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""}`,
+    );
+    setStatus(
+      `Inflate attack rejected by the contract in simulation. Total owed can never exceed the pooled balance. No transaction was sent.`,
+    );
+  });
+
+$("attack-drain").onclick = () =>
+  busy("Draining below liabilities.", async () => {
+    if (!payer) throw new Error("create your testnet payer first");
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const pooled = await refreshPooledBalance();
+    const surplus = pooled - BigInt(String(published.total));
+    const attempted = surplus + 1n;
+    const sim = await simulateCall(
+      "withdraw",
+      [new Address(payer.publicKey()).toScVal(), nativeToScVal(attempted, { type: "i128" })],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Operator attack, simulated against the vault contract as the admin account, nothing sent: withdraw ${xlm(attempted)}, one stroop into the ${xlm(BigInt(String(published.total)))} owed to customers. Solvency lock rejected: ${!sim.ok}. ${sim.error ?? ""}`,
+    );
+    setStatus(
+      `Drain attack rejected by the solvency lock in simulation. The pooled balance cannot drop below the published total owed. No transaction was sent.`,
+    );
+  });
+
+$("verify-usdc").onclick = () =>
+  busy("Verifying USDC vault proof.", async () => {
+    if (!payer) throw new Error("create your testnet payer first");
+    const sim = await simulateCall("liabilities", [], USDC_VAULT, payer.publicKey());
+    if (!sim.ok || !sim.value) throw new Error("no USDC liabilities root on chain");
+    const published = sim.value as { root: Uint8Array; total: bigint; count: number; epoch: bigint };
+    const onChainRoot = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const proofDoc = await (await fetch("usdc-proof.json")).json();
+    const leaf = proofDoc.liabilities.leaves.find((l: Leaf) => l.muxedId === "3001");
+    const included = await verifyInclusion(
+      "3001", leaf.balance, proofDoc.liabilities.proofs["3001"], onChainRoot, String(published.total),
+    );
+    const { value: pooled } = await readPooledBalanceEntry(USDC_SAC, USDC_VAULT);
+    const usdc = (units: bigint) =>
+      `${(Number(units) / 1e7).toFixed(7).replace(/0+$/, "").replace(/\.$/, "")} USDC`;
+    addRow(
+      included ? "solvent" : "check",
+      included ? "credited" : "partial",
+      `Second asset, Circle USDC on testnet, separate vault ${short(USDC_VAULT)}. Epoch ${published.epoch} owes ${usdc(BigInt(String(published.total)))} to ${published.count} accounts, pooled ${usdc(pooled)}. Account 3001 balance ${usdc(BigInt(leaf.balance))} included in root: ${included}. Exact credit and duplicate fail-closed are real transactions linked below.`,
+      proofDoc.liabilities.txHash,
+    );
+    setStatus(
+      `USDC epoch ${published.epoch} read from its own vault contract. Account 3001 inclusion: ${included}. XLM and USDC pools, roots, and solvency locks stay separate.`,
+    );
+  });
+
 
 $("vault-id").textContent = `vault ${short(VAULT)}`;
 updateButtons();

@@ -144,3 +144,6 @@ a { color: var(--cobalt); font-weight: 700; }
   .row .mono { grid-column: 2; }
   .row button { grid-column: 2; justify-self: start; }
 }
+#attack-inflate { border-left: 10px solid var(--coral); }
+#attack-drain { border-left: 10px solid var(--violet); }
+#verify-usdc { background: linear-gradient(100deg, var(--sky), var(--mint)); }

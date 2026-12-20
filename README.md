@@ -14,6 +14,12 @@ accumulate. Overpaid, duplicate, expired, and unknown-ID deposits fail closed
 into a refund queue instead of being silently mis-credited. Every credit
 issues a signed receipt. An MCP server exposes the same flow to agents.
 
+Two pooled assets run today, each on its own vault contract so pools,
+liabilities roots, and solvency locks never mix units: native XLM and
+Circle USDC on Stellar testnet. A client SDK in `packages/sdk` lets
+other developers issue accounts, expect payments, reconcile deposits
+fail closed, and verify liabilities from their own code.
+
 The operator also publishes a proof of liabilities: a Merkle sum root of
 every virtual balance, stored on the vault contract with the total owed
 and the account count. The contract rejects a total above the pooled
@@ -43,6 +49,9 @@ customer, because their inclusion proof stops verifying.
 | Engine and liabilities safety cases | 23 TypeScript tests: exact, partial accumulation, overpaid excess, duplicate, expired, unknown ID, no ID, idempotent replay, refund marking, ledger recompute, receipt tamper cases, Merkle sum inclusion for every customer, tampered balance, tampered root, inflated and deflated total, hidden customer caught, shrunk balance caught, single and empty tree, duplicate IDs, solvency check |
 | Agents can drive the same flow | MCP server in `src/mcp.ts` with create_virtual_account, expect_payment, check_deposit, get_balance, get_receipt, request_refund, publish_liabilities, verify_my_balance |
 | Public demo runs real testnet payments in the browser | https://ajengayukusu.github.io/muxport/ creates a fresh payer, funds it with Friendbot, pays wrong, exact, duplicate, and unknown-ID amounts to W addresses, reads each SAC event back from the public RPC, and reconciles fail closed. Operator-only refund, publish, and withdraw are shown as real proof transactions, never fake buttons. Demo accounts are browser-issued, so operator sync queues those deposits for refund as unmatched, which is the fail-closed rule on real chain events |
+| Second asset: Circle USDC on testnet | USDC vault `CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP`, issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`. Exact 5 USDC to account 3001 credited tx [5aacdd24](https://stellar.expert/explorer/testnet/tx/5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659), duplicate fail closed tx [f89f7a97](https://stellar.expert/explorer/testnet/tx/f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277), USDC liabilities epoch 1 tx [042d5726](https://stellar.expert/explorer/testnet/tx/042d5726b69b71f532751a9e8a21c9e8827d45d46e84c74c919bb94592426cb9), 5 USDC owed to 2 accounts against 10 USDC pooled, inclusion verified. Full log in `docs/usdc-proof.json`, rerun with `npm run proof:usdc` |
+| Client SDK for other developers | `packages/sdk` (`@muxport/sdk`): issue virtual account, expect payment, reconcile fail closed, pay, read and verify liabilities for XLM and USDC. Install from the repo tarball, see `packages/sdk/README.md`. Example and 5 SDK tests run green, and a clean consumer install from the packed tarball was verified |
+| Operator attacks clickable on the public demo | Attack the operator panel on https://ajengayukusu.github.io/muxport/ : hide a customer is recomputed in the judge browser from the published epoch leaves and the victim proof fails, inflate total owed and drain below liabilities are simulated against the vault contract as the admin account with no secret and nothing sent, and the contract rejects both, error 7 and error 6 |
 | Honest limitation | Testnet only. Not audited. No real funds. No pilot partner. The vault is custodial: the operator admin key can withdraw the surplus and can publish a root that omits a customer, but the omission is detectable by that customer and withdraw below the published total is blocked on chain. Sibling sums in an inclusion proof reveal aggregate subtree sums. Virtual balances are an off-chain ledger anchored to on-chain events, and the shipped verifier recomputes them from the event stream. |
 
 Full proof log: [docs/PROOF.md](docs/PROOF.md)
@@ -67,7 +76,9 @@ against real testnet transactions.
 Other commands:
 
 ```bash
-npm test          # engine and receipt tests
+npm test          # engine, receipt, liabilities, and asset tests
+npm run test:sdk  # client SDK tests in packages/sdk
+npm run proof:usdc # second-asset USDC proof cycle on testnet
 npm run verify    # recompute the ledger from public RPC events
 npm run proof     # run the full cycle again and print tx hashes as JSON
 npm run mcp       # MCP server over stdio

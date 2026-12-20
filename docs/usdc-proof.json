@@ -1,0 +1,70 @@
+{
+  "asset": "USDC",
+  "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "sacId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "vaultId": "CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP",
+  "deployTx": "62af7e19ced900fdfd2fea40447a51106ba085c6dd49c440c1e44dff1097863d",
+  "initTx": "9e5da543c94ba14e0124330efb1b55bc84d74e36554d496ce0d93fcae4377dda",
+  "buyUsdcTx": "4f59a42f574525366c57a56e48e3bec98024dba8b19d5c4075d8b44355c0b505",
+  "muxedId": "3001",
+  "wAddress": "WAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHKAAAAAAAAAALXFFJK",
+  "exactTx": "5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659",
+  "duplicateTx": "f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277",
+  "reconciled": [
+    {
+      "txHash": "5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659",
+      "outcome": "credited",
+      "credited": "50000000",
+      "refundQueued": "0"
+    },
+    {
+      "txHash": "f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277",
+      "outcome": "duplicate",
+      "credited": "0",
+      "refundQueued": "50000000"
+    }
+  ],
+  "virtualBalanceUsdc": "50000000",
+  "liabilities": {
+    "txHash": "042d5726b69b71f532751a9e8a21c9e8827d45d46e84c74c919bb94592426cb9",
+    "root": "e4efc51810a4cc70a511e3925498aa4ef459b863fd647e87805b118cff2c0aac",
+    "total": "50000000",
+    "count": 2,
+    "epoch": 1,
+    "pooled": "100000000",
+    "customerIncluded": true,
+    "leaves": [
+      {
+        "muxedId": "3001",
+        "balance": "50000000"
+      },
+      {
+        "muxedId": "3002",
+        "balance": "0"
+      }
+    ],
+    "proofs": {
+      "3001": [
+        {
+          "siblingHash": "99c6ed8057805091bc9967e3887f236dc2df9009f2a97e56fb73764821d94713",
+          "siblingSum": "0",
+          "side": "right"
+        }
+      ],
+      "3002": [
+        {
+          "siblingHash": "198b872973ea78f9fcf8810c4ebb901a39e4d5d7394872012a7e080cdee68bbe",
+          "siblingSum": "50000000",
+          "side": "left"
+        }
+      ]
+    }
+  },
+  "attacks": {
+    "inflateRejected": true,
+    "inflateError": "HostError: Error(Contract, #7)",
+    "drainRejected": true,
+    "drainError": "HostError: Error(Contract, #6)"
+  },
+  "trustlineTx": "b5eb948c5e66e0394d34ef094a6090d5970d224a96a7bbbc8d2f071469f7cfb0"
+}

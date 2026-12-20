@@ -29,6 +29,8 @@ export interface VirtualAccount {
   /** 64-bit muxed ID, decimal string. Embedded in the W address. */
   muxedId: string;
   customer: string;
+  /** Pooled asset code this account settles in. Defaults to XLM. */
+  asset?: string;
   createdAt: string;
 }
 
@@ -36,6 +38,7 @@ export interface Expectation {
   id: string;
   muxedId: string;
   customer: string;
+  asset?: string;
   /** Expected amount in stroops, decimal string. */
   amount: string;
   /** Amount received so far in stroops, decimal string. */
@@ -54,6 +57,7 @@ export interface DepositEvent {
   toContract: string;
   /** Customer ID from to_muxed_id. Null when the deposit carried none. */
   muxedId: string | null;
+  asset?: string;
   /** Amount in stroops, decimal string. */
   amount: string;
   ledger: number;
@@ -126,12 +130,13 @@ export class Engine {
     }
   }
 
-  createVirtualAccount(customer: string, now = new Date()): VirtualAccount {
+  createVirtualAccount(customer: string, now = new Date(), asset = "XLM"): VirtualAccount {
     const muxedId = this.state.nextMuxedId;
     this.state.nextMuxedId = (BigInt(muxedId) + 1n).toString();
     const account: VirtualAccount = {
       muxedId,
       customer,
+      asset,
       createdAt: now.toISOString(),
     };
     this.state.accounts.push(account);
@@ -155,6 +160,7 @@ export class Engine {
       id: `exp-${muxedId}-${this.state.expectations.length + 1}`,
       muxedId,
       customer: account.customer,
+      asset: account.asset ?? "XLM",
       amount: amountStroops.toString(),
       paid: "0",
       status: "expected",
@@ -193,6 +199,12 @@ export class Engine {
         : undefined;
     if (!account || event.muxedId === null) {
       // Unknown customer ID, or no ID at all. Never guess an owner.
+      this.state.deposits.push(record);
+      return record;
+    }
+
+    if ((event.asset ?? "XLM") !== (account.asset ?? "XLM")) {
+      // Right customer, wrong pooled asset. Never credit across assets.
       this.state.deposits.push(record);
       return record;
     }
@@ -261,10 +273,12 @@ export class Engine {
   }
 
   /** Virtual balance in stroops: credited minus refunded. */
-  balanceOf(muxedId: string): bigint {
+  balanceOf(muxedId: string, asset?: string): bigint {
     let balance = 0n;
     for (const d of this.state.deposits) {
-      if (d.muxedId === muxedId) balance += BigInt(d.creditedAmount);
+      if (d.muxedId !== muxedId) continue;
+      if (asset !== undefined && (d.asset ?? "XLM") !== asset) continue;
+      balance += BigInt(d.creditedAmount);
     }
     return balance;
   }
