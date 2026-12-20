@@ -164,6 +164,7 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   if (event.muxedId !== id || event.amount !== amount) {
     throw new Error("event readback does not match the payment");
   }
+  await refreshPooledBalance();
   if (id !== muxedId) {
     addRow("unmatched", "unmatched", `ID ${id} paid ${xlm(amount)}, credited 0 XLM, refund queued for the operator. Never guessed.`, hash);
     setStatus(`${label} Event carries to_muxed_id ${id}. Unknown ID, fail closed into the refund queue.`);
@@ -176,7 +177,7 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   }
   if (expected === null || amount !== expected) {
     addRow("overpaid", "overpaid", `ID ${id} paid ${xlm(amount)} against ${expected ? xlm(expected) : "no"} expectation, credited 0 XLM, refund queued for the operator.`, hash);
-    setStatus(`${label} Wrong amount. Nothing credited, refund queued. Pay the exact amount to credit.`);
+    setStatus(`${label} Nothing credited, refund queued. Pay the exact amount to credit.`);
     return;
   }
   credited = true;
@@ -184,6 +185,13 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   $("account-balance").textContent = xlm(balance);
   addRow("credited", "credited", `ID ${id} paid ${xlm(amount)}, credited ${xlm(amount)}. Event to_muxed_id verified from RPC.`, hash);
   setStatus(`${label} Credited. The transfer event carried your customer ID ${id}.`);
+}
+
+/** Read the pooled vault balance fresh from chain and update the header. */
+async function refreshPooledBalance(): Promise<bigint> {
+  const pooled = BigInt(String(await simulate("balance")));
+  $("vault-balance").textContent = `pooled balance ${xlm(pooled)}`;
+  return pooled;
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -220,8 +228,7 @@ $("create-payer").onclick = () =>
     $("account-id").textContent = `#${muxedId} for you`;
     $("account-w").textContent = muxedContractAddress(VAULT, muxedId);
     $("payer-id").textContent = `your payer ${short(payer.publicKey())}, funded by Friendbot, secret never leaves this browser tab`;
-    const pooled = BigInt(String(await simulate("balance")));
-    $("vault-balance").textContent = `pooled balance ${xlm(pooled)}`;
+    await refreshPooledBalance();
     setStatus("Payer funded and virtual account issued. Register an expectation, then pay it.");
   });
 
@@ -260,16 +267,16 @@ $("verify-liabilities").onclick = () =>
     const included = await verifyInclusion(
       "2001", leaf.balance, proofDoc.proofs["2001"], onChainRoot, String(published.total),
     );
-    const pooled = BigInt(String(await simulate("balance")));
+    const pooled = await refreshPooledBalance();
     const solvent = BigInt(String(published.total)) <= pooled;
     addRow(
       included && solvent ? "solvent" : "check",
       included && solvent ? "credited" : "partial",
-      `Epoch ${published.epoch} root on chain owes ${xlm(BigInt(String(published.total)))} to ${published.count} accounts, pooled ${xlm(pooled)}. Account 2001 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}.`,
+      `Operator epoch ${published.epoch}, already published on chain, owes ${xlm(BigInt(String(published.total)))} to ${published.count} operator accounts, pooled ${xlm(pooled)}. Operator account 2001 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}. Your browser demo balance is not in this epoch and is not verified here. It enters the next epoch after the operator syncs.`,
       proofDoc.txHash,
     );
     setStatus(
-      `Liabilities epoch ${published.epoch} read from the contract. Inclusion proof for account 2001 verifies against the on-chain root: ${included}. Total owed never exceeds the pooled balance: ${solvent}.`,
+      `Operator epoch ${published.epoch} read from the contract. This proves operator account 2001, not your browser demo account. Inclusion against the on-chain root: ${included}. Total owed never exceeds the pooled balance: ${solvent}. Your demo balance enters the next epoch after the operator syncs.`,
     );
   });
 
