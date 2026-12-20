@@ -20,6 +20,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 const VAULT = "CAB4JOFBSJR2HOVQ6AHYDJNKMYV54SR6A5HUCMG44CUTRSMQZ7GY4NAB";
@@ -166,7 +167,7 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   if (event.muxedId !== id || event.amount !== amount) {
     throw new Error("event readback does not match the payment");
   }
-  await refreshPooledBalanceUntil(pooledBefore + amount);
+  await refreshPooledBalanceUntil(pooledBefore + amount, ledger);
   if (id !== muxedId) {
     addRow("unmatched", "unmatched", `ID ${id} paid ${xlm(amount)}, credited 0 XLM, refund queued for the operator. Never guessed.`, hash);
     setStatus(`${label} Event carries to_muxed_id ${id}. Unknown ID, fail closed into the refund queue.`);
@@ -189,28 +190,84 @@ async function payAndReconcile(id: bigint, amount: bigint, label: string) {
   setStatus(`${label} Credited. The transfer event carried your customer ID ${id}.`);
 }
 
+/**
+ * Read the pooled balance straight from the SAC balance ledger entry
+ * for the vault, in one RPC call. Simulation needs two calls
+ * (getAccount, then simulateTransaction) and a lagging RPC node can
+ * answer the simulation from a ledger before the payment, which left
+ * the header stale in the third public click test even though the
+ * credited tx was already on chain. The ledger entry carries
+ * lastModifiedLedgerSeq, so freshness is provable, not assumed.
+ */
+async function readPooledBalanceEntry(): Promise<{ value: bigint; lastModified: number }> {
+  const server = new rpc.Server(RPC_URL);
+  const key = xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(SAC).toScAddress(),
+      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), new Address(VAULT).toScVal()]),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
+  const response = await server.getLedgerEntries(key);
+  const entry = response.entries[0] as unknown as {
+    lastModifiedLedgerSeq: number;
+    val: { contractData: { val: { map: Array<{ key: { sym: unknown }; val: { i128: unknown } }> } } };
+  } | undefined;
+  if (!entry) throw new Error("SAC balance entry for the vault not found");
+  const symText = (sym: unknown): string =>
+    typeof sym === "string"
+      ? sym
+      : new TextDecoder().decode((sym as { bytes: Uint8Array }).bytes);
+  const amountEntry = entry.val.contractData.val.map.find(
+    (m) => symText(m.key.sym) === "amount",
+  );
+  if (!amountEntry) throw new Error("SAC balance entry has no amount");
+  const parts = amountEntry.val.i128 as { hi: bigint; lo: bigint } | bigint | string;
+  const value =
+    typeof parts === "object"
+      ? BigInt(parts.hi) * (1n << 64n) + BigInt(parts.lo)
+      : BigInt(parts);
+  return { value, lastModified: entry.lastModifiedLedgerSeq };
+}
+
 /** Read the pooled vault balance fresh from chain and update the header. */
 async function refreshPooledBalance(): Promise<bigint> {
-  const pooled = BigInt(String(await simulate("balance")));
+  const { value: pooled } = await readPooledBalanceEntry();
   lastPooledBalance = pooled;
   $("vault-balance").textContent = `pooled balance ${xlm(pooled)}`;
   return pooled;
 }
 
 /**
- * After a payment, the simulation RPC can lag one ledger behind the
- * transfer event, so a single read shows the pre-payment balance.
- * Re-read from chain until the pooled balance reaches the expected
- * minimum, or a bounded number of attempts runs out. The header only
- * ever shows values read from chain, never a locally summed figure.
+ * After a payment, keep reading the SAC balance entry until it proves
+ * the payment landed: value at least the expected minimum and the
+ * entry last modified in or after the payment ledger. Poll for up to
+ * about 60 seconds. The header only ever shows values read from
+ * chain, never a locally summed figure. A periodic refresh below
+ * keeps the header honest even if this loop ever runs out.
  */
-async function refreshPooledBalanceUntil(minimum: bigint): Promise<bigint> {
-  let pooled = await refreshPooledBalance();
-  for (let attempt = 0; attempt < 12 && pooled < minimum; attempt++) {
+async function refreshPooledBalanceUntil(
+  minimum: bigint,
+  paymentLedger?: number,
+): Promise<bigint> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const { value: pooled, lastModified } = await readPooledBalanceEntry();
+    lastPooledBalance = pooled;
+    $("vault-balance").textContent = `pooled balance ${xlm(pooled)}`;
+    const freshEnough = paymentLedger === undefined || lastModified >= paymentLedger;
+    if (pooled >= minimum && freshEnough) return pooled;
     await new Promise((r) => setTimeout(r, 1500));
-    pooled = await refreshPooledBalance();
   }
-  return pooled;
+  return lastPooledBalance ?? refreshPooledBalance();
+}
+
+let headerRefreshStarted = false;
+function startHeaderRefresh() {
+  if (headerRefreshStarted) return;
+  headerRefreshStarted = true;
+  setInterval(() => {
+    refreshPooledBalance().catch(() => undefined);
+  }, 20000);
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -248,6 +305,7 @@ $("create-payer").onclick = () =>
     $("account-w").textContent = muxedContractAddress(VAULT, muxedId);
     $("payer-id").textContent = `your payer ${short(payer.publicKey())}, funded by Friendbot, secret never leaves this browser tab`;
     await refreshPooledBalance();
+    startHeaderRefresh();
     setStatus("Payer funded and virtual account issued. Register an expectation, then pay it.");
   });
 
