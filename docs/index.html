@@ -59,17 +59,17 @@
 
       <h2>Proof of liabilities</h2>
       <p class="hint">This checks the operator epoch already published on chain and proves operator account 2001 is inside its Merkle sum root. Your browser demo account was issued in this tab, so your demo balance is not in that epoch and is not verified here. It enters the next epoch after the operator syncs.</p>
-      <button id="verify-liabilities" disabled>Verify operator epoch proof</button>
+      <button id="verify-liabilities">Verify operator epoch proof</button>
 
       <h2>Attack the operator</h2>
       <p class="hint">Operator attacks you can run right here, no operator secret needed. Hide is recomputed in your browser from the published epoch leaves. Inflate and drain are simulated against the vault contract as the admin account, so the contract itself answers, and nothing is sent. Real operator transactions are linked in the manifest.</p>
-      <button id="attack-hide" disabled>Hide a customer balance</button>
-      <button id="attack-inflate" disabled>Inflate total owed above pooled</button>
-      <button id="attack-drain" disabled>Drain one stroop below liabilities</button>
+      <button id="attack-hide">Hide a customer balance</button>
+      <button id="attack-inflate">Inflate total owed above pooled</button>
+      <button id="attack-drain">Drain one stroop below liabilities</button>
 
       <h2>Second asset: USDC</h2>
       <p class="hint">Circle USDC on Stellar testnet runs on its own vault contract, with its own pooled balance, liabilities root, and solvency lock. Exact credit and duplicate fail-closed below are real transactions.</p>
-      <button id="verify-usdc" disabled>Verify USDC vault epoch proof</button>
+      <button id="verify-usdc">Verify USDC vault epoch proof</button>
       <p id="status" role="status"></p>
     </div>
 

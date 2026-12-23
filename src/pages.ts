@@ -79,11 +79,14 @@ function updateButtons() {
   ($("attack-wrong") as HTMLButtonElement).disabled = !expected;
   ($("attack-duplicate") as HTMLButtonElement).disabled = !credited;
   ($("attack-unknown") as HTMLButtonElement).disabled = !payer;
-  ($("verify-liabilities") as HTMLButtonElement).disabled = !payer;
-  ($("attack-hide") as HTMLButtonElement).disabled = !payer;
-  ($("attack-inflate") as HTMLButtonElement).disabled = !payer;
-  ($("attack-drain") as HTMLButtonElement).disabled = !payer;
-  ($("verify-usdc") as HTMLButtonElement).disabled = !payer;
+  // Proof checks and operator attacks need no payer: hide recomputes
+  // locally, inflate and drain simulate as the admin account, and the
+  // epoch reads simulate from a public account. Nothing is sent.
+  ($("verify-liabilities") as HTMLButtonElement).disabled = false;
+  ($("attack-hide") as HTMLButtonElement).disabled = false;
+  ($("attack-inflate") as HTMLButtonElement).disabled = false;
+  ($("attack-drain") as HTMLButtonElement).disabled = false;
+  ($("verify-usdc") as HTMLButtonElement).disabled = false;
 }
 
 async function busy(label: string, fn: () => Promise<void>) {
@@ -124,9 +127,8 @@ async function invoke(method: string, args: ReturnType<typeof nativeToScVal>[], 
 }
 
 async function simulate(method: string, contractId = VAULT): Promise<unknown> {
-  if (!payer) throw new Error("create your testnet payer first");
   const server = new rpc.Server(RPC_URL);
-  const account = await server.getAccount(payer.publicKey());
+  const account = await server.getAccount(payer?.publicKey() ?? ADMIN_PUBLIC);
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
     .addOperation(new Contract(contractId).call(method))
     .setTimeout(60)
@@ -477,7 +479,6 @@ $("attack-inflate").onclick = () =>
 
 $("attack-drain").onclick = () =>
   busy("Draining below liabilities.", async () => {
-    if (!payer) throw new Error("create your testnet payer first");
     const published = (await simulate("liabilities")) as {
       root: Uint8Array; total: bigint; count: number; epoch: bigint;
     } | null;
@@ -487,7 +488,7 @@ $("attack-drain").onclick = () =>
     const attempted = surplus + 1n;
     const sim = await simulateCall(
       "withdraw",
-      [new Address(payer.publicKey()).toScVal(), nativeToScVal(attempted, { type: "i128" })],
+      [new Address(payer?.publicKey() ?? ADMIN_PUBLIC).toScVal(), nativeToScVal(attempted, { type: "i128" })],
       VAULT,
       ADMIN_PUBLIC,
     );
@@ -503,8 +504,7 @@ $("attack-drain").onclick = () =>
 
 $("verify-usdc").onclick = () =>
   busy("Verifying USDC vault proof.", async () => {
-    if (!payer) throw new Error("create your testnet payer first");
-    const sim = await simulateCall("liabilities", [], USDC_VAULT, payer.publicKey());
+    const sim = await simulateCall("liabilities", [], USDC_VAULT, payer?.publicKey() ?? ADMIN_PUBLIC);
     if (!sim.ok || !sim.value) throw new Error("no USDC liabilities root on chain");
     const published = sim.value as { root: Uint8Array; total: bigint; count: number; epoch: bigint };
     const onChainRoot = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
