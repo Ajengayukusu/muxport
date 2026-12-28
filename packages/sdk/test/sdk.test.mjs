@@ -9,7 +9,6 @@ import {
   muxedContractAddress,
   reconcile,
   verifyInclusion,
-  depositInstruction,
 } from "../dist/index.js";
 
 test("issue virtual account builds a W address per asset vault", () => {
@@ -57,10 +56,19 @@ test("client reads the USDC liabilities epoch from chain", async () => {
 });
 
 test("deposit instruction is refused until payout is registered on chain", async () => {
-  const account = issueVirtualAccount(USDC, 3001n);
-  assert.throws(() => depositInstruction(account, 50_000_000n, null), /payout not registered/);
   const client = new MuxPortClient();
   const reader = "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ";
+  // A customer ID with no payout registered on the live USDC vault:
+  // payout_of reads null from chain and the verified path refuses.
+  const unregistered = issueVirtualAccount(USDC, 987654321n);
+  assert.equal(await client.payoutOf(USDC, reader, 987654321n), null);
+  await assert.rejects(
+    client.verifiedDepositInstruction(unregistered, 50_000_000n, reader),
+    /payout not registered/,
+  );
+  // Customer 3001 has a registered payout on chain, so the same
+  // verified path issues the instruction.
+  const account = issueVirtualAccount(USDC, 3001n);
   const payout = await client.payoutOf(USDC, reader, 3001n);
   assert.equal(payout, reader);
   const instruction = await client.verifiedDepositInstruction(account, 50_000_000n, reader);

@@ -47,39 +47,83 @@ async function main(): Promise<void> {
   el("pay-title").textContent = label || `Deposit to account ${muxedId}`;
   el("pay-amount").textContent = `${fmt(expected)} ${asset.code}`;
   el("pay-id").textContent = muxedId;
-  el("pay-address").textContent = wAddress;
+  el("pay-address").textContent = "Checking payout registration";
   el("pay-vault").textContent = asset.vaultId;
 
   // Exit prerequisite gate: deposit instructions activate only
   // after the customer payout address is verified registered on
   // chain. Without it settle and claim_exit cannot pay out, so
-  // this page refuses to present a payable address or QR.
-  let payout: string | null = null;
-  for (let attempt = 0; attempt < 3 && !payout; attempt++) {
-    try {
-      payout = await readPayout(Keypair.fromPublicKey(READER_PUBLIC), asset.vaultId, muxedId);
-      break;
-    } catch {
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
-    }
-  }
+  // this page refuses to present a payable address or QR. Two
+  // failure states stay distinct: payout_of returning null means
+  // no payout is registered; an RPC error means registration
+  // could not be verified. QR and copy stay hidden in both.
   const canvas = document.getElementById("qr") as HTMLCanvasElement;
-  if (!payout) {
-    el("pay-address").textContent = "Not active yet";
-    canvas.style.display = "none";
-    const copy = el("copy-address") as HTMLButtonElement;
-    copy.disabled = true;
-    copy.textContent = "Deposit not active";
-    el("pay-status").textContent =
-      "Do not pay yet. No payout address is registered on chain for this account, so the exit path is not ready. Ask the sender to register and verify the payout first.";
-    el("pay-status").className = "stamp overpaid";
-    return;
-  }
-  await QRCode.toCanvas(canvas, wAddress, { width: 220, margin: 1 });
+  const copyButton = el("copy-address") as HTMLButtonElement;
+  const retryButton = el("retry-payout") as HTMLButtonElement;
+  let activated = false;
 
-  el("copy-address").addEventListener("click", async () => {
+  const showGateFailure = (kind: "unregistered" | "rpc") => {
+    canvas.style.display = "none";
+    copyButton.style.display = "none";
+    copyButton.disabled = true;
+    retryButton.style.display = "";
+    retryButton.disabled = false;
+    el("pay-address").textContent =
+      kind === "unregistered" ? "Not active yet" : "Verification unavailable";
+    el("pay-status").textContent =
+      kind === "unregistered"
+        ? "Do not pay yet. No payout address is registered on chain for this account, so the exit path is not ready. Ask the sender to register and verify the payout first, then try again."
+        : "Do not pay yet. The chain could not be read, so payout registration is unverified. This does not mean the payout is missing. Check your connection and try again.";
+    el("pay-status").className = "stamp overpaid";
+  };
+
+  const checkPayoutGate = async (): Promise<void> => {
+    if (activated) return;
+    canvas.style.display = "none";
+    copyButton.style.display = "none";
+    copyButton.disabled = true;
+    retryButton.disabled = true;
+    el("pay-address").textContent = "Checking payout registration";
+    el("pay-status").textContent = "Reading payout registration from chain";
+    el("pay-status").className = "stamp partial";
+    let payout: string | null = null;
+    let readFailed = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        payout = await readPayout(Keypair.fromPublicKey(READER_PUBLIC), asset.vaultId, muxedId);
+        readFailed = false;
+        break;
+      } catch {
+        readFailed = true;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    if (readFailed) {
+      showGateFailure("rpc");
+      return;
+    }
+    if (!payout) {
+      showGateFailure("unregistered");
+      return;
+    }
+    activated = true;
+    retryButton.style.display = "none";
+    el("pay-address").textContent = wAddress;
+    canvas.style.display = "";
+    await QRCode.toCanvas(canvas, wAddress, { width: 220, margin: 1 });
+    copyButton.style.display = "";
+    copyButton.disabled = false;
+    copyButton.textContent = "Copy deposit address";
+    await activateDepositPage();
+  };
+  retryButton.addEventListener("click", () => {
+    void checkPayoutGate();
+  });
+
+  const activateDepositPage = async (): Promise<void> => {
+  copyButton.addEventListener("click", async () => {
     await navigator.clipboard.writeText(wAddress);
-    el("copy-address").textContent = "Address copied";
+    copyButton.textContent = "Address copied";
   });
 
   // Treasurer link builder: change the fields, copy the customer link.
@@ -161,6 +205,9 @@ async function main(): Promise<void> {
   };
   await poll();
   setInterval(poll, 6_000);
+  };
+
+  await checkPayoutGate();
 }
 
 main().catch((error: Error) => {

@@ -632,3 +632,20 @@ history. Not trustless.
 Tests at this proof: 29 TypeScript, 6 SDK, 31 contract, 66 passed,
 0 failed, TypeScript compiler clean, treasurer webhook selftest
 passed.
+
+## Round 8: verified-only deposit path, 29 Dec 2026
+
+README SDK test count corrected to 6. The SDK deposit instruction
+builder is now internal and unexported; verifiedDepositInstruction
+is the only public deposit path and reads payout_of from chain
+first. Its test proves both on-chain states against the live USDC
+vault: customer 987654321 has no payout registered, payout_of
+reads null and the verified path rejects; customer 3001 has a
+registered payout and the same path issues the instruction. The
+customer deposit page distinguishes payout not registered from
+RPC verification failure, keeps QR and copy hidden in both
+states, and offers a retry button in both.
+
+Tests at this proof: 29 TypeScript, 6 SDK, 31 contract, 66 passed,
+0 failed, TypeScript compiler clean, treasurer webhook selftest
+passed.

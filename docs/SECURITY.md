@@ -29,9 +29,14 @@ guess.
 5. Mandatory order before any deposit instruction is issued:
    register the customer payout address on chain, verify
    payout_of returns it, only then issue the deposit address.
-   The SDK verifiedDepositInstruction refuses otherwise, and the
-   customer deposit page hides the address and QR with a do-not-pay
-   warning until payout_of is registered.
+   The SDK verifiedDepositInstruction refuses otherwise. It is
+   the only public deposit path: the instruction builder is
+   internal, so a caller-supplied unverified payout string cannot
+   issue deposit instructions. The customer deposit page hides
+   the address, QR, and copy button with a do-not-pay warning
+   until payout_of is registered, and distinguishes payout not
+   registered from RPC verification failure, with a retry button
+   in both states.
 
 ## Threats and answers
 

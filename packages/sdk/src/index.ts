@@ -116,8 +116,13 @@ export interface DepositInstruction {
   expectation: Expectation;
 }
 
-/** Deposit instruction, refused until payout is verified on chain. */
-export function depositInstruction(
+/**
+ * Internal builder. Not exported: the only public deposit path is
+ * MuxPortClient.verifiedDepositInstruction, which reads payout_of
+ * from chain first. A caller-supplied payout string is unverified
+ * and must never be enough to issue deposit instructions.
+ */
+function buildDepositInstruction(
   account: VirtualAccount,
   amount: bigint,
   payout: string | null,
@@ -293,7 +298,7 @@ export class MuxPortClient {
     ttlSeconds = 3600,
   ): Promise<DepositInstruction> {
     const payout = await this.payoutOf(account.asset, readerPublicKey, account.muxedId);
-    return depositInstruction(account, amount, payout, ttlSeconds);
+    return buildDepositInstruction(account, amount, payout, ttlSeconds);
   }
 
   /** Read the published proof of liabilities from a vault contract. */

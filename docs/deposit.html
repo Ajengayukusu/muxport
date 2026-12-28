@@ -44,9 +44,10 @@ select { padding: 0.6rem 0.75rem; border: 2px solid var(--ink); background: #fff
         <p class="hint">Account <strong id="pay-id">loading</strong>. Pay the exact amount to this address only. The address itself carries your account ID, so no memo is needed and your payment cannot be credited to another customer.</p>
       </div>
       <div class="qr-box">
-        <canvas id="qr" width="220" height="220" aria-label="QR code of your deposit address"></canvas>
-        <p class="mono small" id="pay-address">loading</p>
-        <button id="copy-address" class="primary">Copy deposit address</button>
+        <canvas id="qr" width="220" height="220" aria-label="QR code of your deposit address" style="display:none"></canvas>
+        <p class="mono small" id="pay-address">Checking payout registration</p>
+        <button id="copy-address" class="primary" style="display:none" disabled>Copy deposit address</button>
+        <button id="retry-payout" class="primary" style="display:none">Try again</button>
       </div>
       <p><span id="pay-status" class="stamp partial">Reading the chain</span></p>
       <p class="hint">Status is read from public chain events in your browser, looking back about one day of ledgers, then live. Testnet only, no real funds.</p>
