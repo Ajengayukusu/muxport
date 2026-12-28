@@ -6,7 +6,7 @@
 <title>MuxPort: One Vault, Every Customer Can Leave</title>
 <meta name="description" content="One Soroban vault, every customer gets their own deposit address, and can exit without the operator. Live Stellar testnet demo, no wallet needed.">
 <link rel="icon" href="logo.png">
-<link rel="stylesheet" href="style.css?v=darrcy1">
+<link rel="stylesheet" href="style.css?v=darrcy2">
 </head>
 <body>
 <nav class="menu" aria-label="Demo pages">
@@ -29,13 +29,12 @@
       <p class="hero-sub">Pay your own W address. The contract proves what you are owed. Leave without asking the operator.</p>
       <div class="hero-actions">
         <button class="primary hero-cta" data-goto="live">Try the live demo</button>
-        <button class="ghost-cta" data-goto="exit">See the exit</button>
       </div>
       <p class="hero-proof mono">84 tests · 2 live vaults · 8 epochs proven · 0 operator signatures to exit</p>
     </div>
 
     <div class="vault-console reveal" aria-label="MuxPort money flow diagram">
-      <div class="console-head"><span>HOW THE MONEY ADDS UP</span><span class="live-dot">EPOCH 1 · ON CHAIN</span></div>
+      <div class="console-head"><span>HOW THE MONEY ADDS UP</span><span>EPOCH 1 · ON CHAIN</span></div>
       <div class="flow-customers">
         <div class="flow-row" data-amount="2"><span class="flow-id">W · 2001</span><span class="flow-line" aria-hidden="true"><i></i></span><strong>2.00 XLM</strong></div>
         <div class="flow-row" data-amount="3"><span class="flow-id">W · 2002</span><span class="flow-line" aria-hidden="true"><i></i></span><strong>3.00 XLM</strong></div>
@@ -84,10 +83,6 @@
           <p><strong>Solvency lock.</strong> The operator cannot withdraw below published liabilities, lower the total without paying, or resurrect a paid balance.</p>
           <p><strong>Attribution and keeper.</strong> Initial credits verify against real transfer events, reused hashes are rejected, and anyone can refresh exit records before TTL expiry.</p>
         </details>
-        <div class="next-row">
-          <button class="primary" data-goto="live">Try the live demo</button>
-          <button data-goto="exit">See the customer exit</button>
-        </div>
         <p class="hint">Treasurer sending one customer a deposit link? <a href="deposit.html?asset=USDC&id=3001&amount=5&label=Monthly%20dues">Open the customer deposit page</a>, exact amount, own W address with QR, live payment status.</p>
       </div>
 
@@ -129,7 +124,6 @@
       </div>
 
       <div class="page" data-page="exit" hidden>
-        <div class="eclipse-ring" aria-hidden="true"></div>
         <h2>Customer exits alone</h2>
         <p class="hint">Simulated against the contract, nothing sent. The customer signs with their registered payout address and the contract pays that address. No operator signature, and pause does not block this path. Every published epoch root stays on chain, so a customer a newer root omitted can still claim against the older epoch that included them, capped by payouts already recorded since then. The real claim, paused claim, and historical claim are on the Proof page.</p>
         <button id="claim-exit">Customer claims exit, no operator</button>
@@ -143,7 +137,7 @@
         <button id="verify-usdc">Verify USDC vault epoch proof</button>
         <h2>Honest limits</h2>
         <p class="hint">Testnet only. Not audited. No real funds. No pilot partner. The vault is custodial with an enforceable exit: the operator can withdraw epoch surplus and can publish a root that omits a customer, but that customer can still claim against an older epoch that included them. A balance that never entered any published epoch cannot claim, and a historical claim still needs pooled funds to cover it. Epoch records live at maximum protocol TTL and anyone can refresh them, but they expire if nobody refreshes for the full maximum window. MuxPort proves deposit attribution, published solvency, and exit, not trustlessness.</p>
-        <p class="hint"><a href="https://youtu.be/i7Qi_lqaf8E" target="_blank" rel="noreferrer">Demo video</a> · <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a> · <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a></p>
+        <p class="hint"><a href="https://youtu.be/i7Qi_lqaf8E" target="_blank" rel="noreferrer">Demo video</a> · <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a> · <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a></p>
       </div>
 
       <p id="status" role="status"></p>
@@ -184,12 +178,11 @@
     <div class="closing-lane" aria-hidden="true"><span>W · 2002</span><i></i><span>registered payout</span></div>
     <div class="closing-actions">
       <button class="primary" data-goto="exit">See the exit</button>
-      <button data-goto="live">Try the live demo</button>
     </div>
     <p class="closing-proof mono">84 tests · verified attribution · TTL keeper · Stellar testnet</p>
   </section>
 </main>
-<script src="pages.js?v=darrcy1"></script>
-<script src="design.js?v=darrcy1"></script>
+<script src="pages.js?v=darrcy2"></script>
+<script src="design.js?v=darrcy2"></script>
 </body>
 </html>

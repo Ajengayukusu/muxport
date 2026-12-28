@@ -790,8 +790,20 @@ updateButtons();
 
 // Menu pages: one focus per page, manifest stays beside the
 // controls so every action result is visible where it happens.
+// Pages live below the full-height masthead, so switching must
+// also move the viewport to the page area, otherwise the click
+// looks dead from the hero.
 const pageNames = ["overview", "live", "attack", "exit", "proof"];
-function showPage(name: string) {
+function scrollToPages() {
+  const target = document.querySelector<HTMLElement>(".columns");
+  if (!target) return;
+  const menu = document.querySelector<HTMLElement>(".menu");
+  const offset = (menu?.getBoundingClientRect().height ?? 0) + 12;
+  const top = target.getBoundingClientRect().top + window.scrollY - offset;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: Math.max(0, top), behavior: reduced ? "auto" : "smooth" });
+}
+function showPage(name: string, scroll = false) {
   if (!pageNames.includes(name)) name = "overview";
   document.querySelectorAll<HTMLElement>("[data-page]").forEach((el) => {
     const active = el.dataset.page === name;
@@ -803,11 +815,22 @@ function showPage(name: string) {
     el.setAttribute("aria-selected", String(el.dataset.nav === name));
   });
   if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  if (scroll) requestAnimationFrame(scrollToPages);
 }
 document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((el) => {
-  el.onclick = () => showPage(el.dataset.nav!);
+  el.onclick = () => showPage(el.dataset.nav!, true);
 });
 document.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((el) => {
-  el.onclick = () => showPage(el.dataset.goto!);
+  el.onclick = () => showPage(el.dataset.goto!, true);
 });
-showPage(location.hash.replace("#", "") || "overview");
+const brandHome = document.querySelector<HTMLAnchorElement>(".brand-mini");
+if (brandHome) {
+  brandHome.onclick = (event) => {
+    event.preventDefault();
+    showPage("overview");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
+}
+const initialPage = location.hash.replace("#", "");
+showPage(initialPage || "overview", pageNames.includes(initialPage));

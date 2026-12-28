@@ -222,7 +222,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
   button{white-space:normal}
 }
 @media(prefers-reduced-motion:reduce){
-  .page.enter,.eclipse-ring,.live-dot:before,.flow-line i,.exit-line i,.flow-bar span{animation:none!important}
+  .page.enter,.live-dot:before,.flow-line i,.exit-line i,.flow-bar span{animation:none!important}
   .reveal{opacity:1;transform:none;transition:none}
   button{transition:none}
   html{scroll-behavior:auto}
