@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MuxPort Manifest Ledger</title>
 <meta name="description" content="One Soroban vault, every customer gets their own deposit address, and can exit without the operator. Live Stellar testnet demo, no wallet needed.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=premium2">
 </head>
 <body>
 <header class="masthead">
@@ -16,6 +16,29 @@
       <h1>MuxPort</h1>
       <p class="tagline">One vault. Every customer gets their own deposit address.</p>
     </div>
+  </div>
+  <div class="hero-grid">
+    <div>
+      <p class="eyebrow">Soroban vault · CAP-84 muxed accounts · live testnet</p>
+      <p class="hero-title">One vault.<br>Every customer<br><em>can leave.</em></p>
+      <p class="hero-sub">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block. Pause cannot stop it. A newer root cannot kill it.</p>
+      <div class="hero-stats">
+        <div><b>75</b><span>tests passing</span></div>
+        <div><b>2</b><span>live vaults</span></div>
+        <div><b>8</b><span>epochs proven</span></div>
+        <div><b>0</b><span>operator signatures to exit</span></div>
+      </div>
+    </div>
+      <div class="vault-console" aria-label="MuxPort vault diagram">
+        <div class="console-head"><span>VAULT · STELLAR TESTNET</span><span class="live-dot">LIVE</span></div>
+        <div class="console-vault"><img src="logo.png" alt="" width="44" height="44"><div><strong>CCJI6PQU…FTK2QW</strong><small>3 XLM owed · 3.5 XLM pooled · epoch 8</small></div><span class="solvent">SOLVENT</span></div>
+        <div class="console-branches">
+          <div><i class="dot pink"></i><span>W · 2001</span><b>settled</b></div>
+          <div><i class="dot mint"></i><span>W · 2002</span><b>exit proven</b></div>
+          <div><i class="dot sun"></i><span>W · 2003</span><b>in root</b></div>
+        </div>
+        <div class="console-foot"><span>Paused exit ✓</span><span>Historical exit ✓</span><span>Double pay rejected ✓</span></div>
+      </div>
   </div>
   <div class="masthead-meta">
     <span>Stellar testnet, live in your browser</span>
@@ -36,18 +59,8 @@
   <section class="columns">
     <div class="controls">
       <div class="page" data-page="overview">
-        <p class="lede kinetic">One vault. Every customer can leave.</p>
-        <p class="hero-sub">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block.</p>
-        <div class="vault-console" aria-label="MuxPort vault diagram">
-          <div class="console-head"><span>VAULT · STELLAR TESTNET</span><span class="live-dot">LIVE</span></div>
-          <div class="console-vault"><img src="logo.png" alt="" width="44" height="44"><div><strong>CCJI6PQU…FTK2QW</strong><small>3 XLM owed · 3.5 XLM pooled · epoch 8</small></div><span class="solvent">SOLVENT</span></div>
-          <div class="console-branches">
-            <div><i class="dot pink"></i><span>W · 2001</span><b>settled</b></div>
-            <div><i class="dot mint"></i><span>W · 2002</span><b>exit proven</b></div>
-            <div><i class="dot sun"></i><span>W · 2003</span><b>in root</b></div>
-          </div>
-          <div class="console-foot"><span>Paused exit ✓</span><span>Historical exit ✓</span><span>Double pay rejected ✓</span></div>
-        </div>
+        <p class="lede kinetic">How the money moves.</p>
+        <p class="hint">One pooled vault, a W address per customer, liabilities proven on chain, and a customer exit the contract itself honours.</p>
         <ol class="steps">
           <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
           <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
@@ -144,7 +157,7 @@
   </section>
 
 </main>
-<script src="pages.js"></script>
-<script src="design.js"></script>
+<script src="pages.js?v=premium2"></script>
+<script src="design.js?v=premium2"></script>
 </body>
 </html>
