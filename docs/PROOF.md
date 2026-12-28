@@ -1,5 +1,18 @@
 # MuxPort proof log
 
+## Final state first, 29 Dec 2026
+
+Final XLM vault `CCJI6PQU56KL2AULIVB22QD2IYWDBRZ3XLBM6HR5SMPIAZXUZDFTK2QW`,
+final USDC vault `CBXZ2MAGFBRAXVQO7CFPVRD63R5LDHR56LB77N4OLMMFSU2PWKEKTTUD`,
+WASM SHA256 `6f78cca4838249fcec0b79bb31af096d2422259ca953a122b58636f79b4ffe01`,
+75 tests pass (29 TypeScript, 11 SDK, 35 contract). Paused exit
+`26423ab326bdf7bcbd2ce4257e4b3c3828a3f8140754eb5987ba8a671807e3fe`,
+omitted customer historical claim
+`a2025c95d75cfd777141c0ddc8bac5c117a34fa413f081f925e8e16049e5396a`.
+Live demo: https://ajengayukusu.github.io/muxport/?v=rivalclass2
+Sections below marked previous or dated earlier are historical records;
+the final technical closure section at the end is the current proof.
+
 All entries are Stellar testnet. Explorer base:
 https://stellar.expert/explorer/testnet/tx/
 

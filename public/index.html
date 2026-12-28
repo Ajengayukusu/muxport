@@ -12,7 +12,7 @@
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="10" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M3 24h42M15 10v28M33 10v28" stroke="currentColor" stroke-width="3"/></svg>
     <div>
       <h1>MuxPort</h1>
-      <p class="tagline">One vault. Every customer gets their own deposit address.</p>
+      <p class="tagline">One vault. Every customer can leave.</p>
     </div>
   </div>
   <div class="masthead-meta">
@@ -82,7 +82,7 @@
   </section>
 
   <footer>
-    <p>Testnet only. Not audited. The vault is custodial: the operator key can withdraw the pooled balance. MuxPort proves attribution and published solvency, not trustlessness. A cheating operator can omit a customer from the root, but that customer inclusion proof then fails on chain, so the omission is detectable. Virtual balances recompute from chain events with the shipped verifier.</p>
+    <p>Testnet only. Not audited. Custodial with enforceable exit, not trustless. Withdraw cannot touch the published liabilities total, pause never blocks customer exit, and a customer omitted from a newer root can still claim against an older published epoch. A balance that never entered a published epoch cannot claim that way.</p>
     <p id="proof-links" class="mono small"></p>
   </footer>
 </main>
