@@ -5,18 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MuxPort Customer Deposit</title>
 <meta name="description" content="Pay your own MuxPort virtual deposit address on Stellar testnet and watch the payment land on chain.">
-<link rel="stylesheet" href="style.css?v=mobilefix1">
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css?v=rivalclass1">
 <style>
-.deposit-grid { display: grid; grid-template-columns: 340px 1fr; gap: 2.2rem; margin-top: 1.9rem; }
-@media (max-width: 820px) { .deposit-grid { grid-template-columns: 1fr; } }
-.qr-box { background: #fff; border: 2px solid var(--ink); border-radius: 14px; box-shadow: 5px 5px 0 var(--ink); padding: 1rem; text-align: center; }
+.deposit-grid { display: grid; grid-template-columns: minmax(0,340px) minmax(0,1fr); gap: 2.2rem; margin-top: 1.9rem; } .deposit-grid>*{min-width:0}
+@media (max-width: 820px) { .deposit-grid { grid-template-columns: minmax(0,1fr); } .masthead{min-height:auto} }
+.qr-box { background: #fff; color:#070908; border: 1px solid var(--line); border-radius: 24px; padding: 1rem; text-align: center; }
 .qr-box canvas { max-width: 100%; height: auto; }
 .big-amount { font-size: 2.9rem; font-weight: 900; margin: 0.2rem 0; letter-spacing: -0.02em; }
-.amount-card { background: linear-gradient(115deg, #141433, var(--cobalt) 60%, var(--violet)); color: #fff; border: 2px solid var(--ink); border-radius: 16px; box-shadow: 6px 6px 0 var(--pink); padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
-.amount-card .hint { color: #dbeafe; }
-.amount-card strong { color: var(--sun); }
+.amount-card { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 24px; padding: 1.4rem; margin-bottom: 1rem; }
+.amount-card .hint { color: var(--muted); }
+.amount-card strong { color: var(--accent); }
 #pay-status { display: inline-block; font-size: 0.95rem; padding: 0.55rem 0.9rem; text-transform: none; letter-spacing: 0; }
-select { padding: 0.6rem 0.75rem; border: 2px solid var(--ink); background: #fff; font: inherit; border-radius: 10px; box-shadow: 3px 3px 0 rgba(20,20,51,0.85); }
+select { width:100%; }
 </style>
 </head>
 <body>
@@ -31,7 +32,7 @@ select { padding: 0.6rem 0.75rem; border: 2px solid var(--ink); background: #fff
   <div class="masthead-meta">
     <span>Stellar testnet</span>
     <span>Customer deposit page</span>
-    <span><a href="./" style="color:#cfe9ff">Operator demo</a></span>
+    <span><a href="./" >Operator demo</a></span>
   </div>
 </header>
 
