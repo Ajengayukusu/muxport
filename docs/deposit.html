@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuxPort Customer Deposit</title>
+<meta name="description" content="Pay your own MuxPort virtual deposit address on Stellar testnet and watch the payment land on chain.">
+<link rel="stylesheet" href="style.css">
+<style>
+.deposit-grid { display: grid; grid-template-columns: 340px 1fr; gap: 2.2rem; margin-top: 1.9rem; }
+@media (max-width: 820px) { .deposit-grid { grid-template-columns: 1fr; } }
+.qr-box { background: #fff; border: 2px solid var(--ink); border-radius: 14px; box-shadow: 5px 5px 0 var(--ink); padding: 1rem; text-align: center; }
+.qr-box canvas { max-width: 100%; height: auto; }
+.big-amount { font-size: 2.4rem; font-weight: 850; margin: 0.2rem 0; }
+#pay-status { display: inline-block; font-size: 0.95rem; padding: 0.55rem 0.9rem; text-transform: none; letter-spacing: 0; }
+select { padding: 0.6rem 0.75rem; border: 2px solid var(--ink); background: #fff; font: inherit; border-radius: 10px; box-shadow: 3px 3px 0 rgba(20,20,51,0.85); }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="10" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M3 24h42M15 10v28M33 10v28" stroke="currentColor" stroke-width="3"/></svg>
+    <div>
+      <h1>MuxPort</h1>
+      <p class="tagline">Your own deposit address. Nobody else shares it.</p>
+    </div>
+  </div>
+  <div class="masthead-meta">
+    <span>Stellar testnet</span>
+    <span>Customer deposit page</span>
+    <span><a href="./" style="color:#cfe9ff">Operator demo</a></span>
+  </div>
+</header>
+
+<main>
+  <section class="deposit-grid">
+    <div>
+      <h2 id="pay-title">Deposit</h2>
+      <p class="big-amount" id="pay-amount">loading</p>
+      <p class="hint">Account <strong id="pay-id">loading</strong>. Pay the exact amount to this address only. The address itself carries your account ID, so no memo is needed and your payment cannot be credited to another customer.</p>
+      <div class="qr-box">
+        <canvas id="qr" width="220" height="220" aria-label="QR code of your deposit address"></canvas>
+        <p class="mono small" id="pay-address">loading</p>
+        <button id="copy-address" class="primary">Copy deposit address</button>
+      </div>
+      <p><span id="pay-status" class="stamp partial">Reading the chain</span></p>
+      <p class="hint">Status is read from public chain events in your browser, looking back about one day of ledgers, then live. Testnet only, no real funds.</p>
+    </div>
+
+    <div>
+      <h2>Payments seen for this account</h2>
+      <div class="rows" id="pay-events"><p class="empty" id="pay-empty">None yet in the lookback window. Pay the address and this list updates by itself.</p></div>
+
+      <h2>For the treasurer: make a customer link</h2>
+      <p class="hint">One link per customer. The customer opens it, pays the exact amount, and watches the status here. You reconcile with the SDK or MCP server in the repo, fail closed.</p>
+      <label>Asset
+        <select id="f-asset"><option>XLM</option><option>USDC</option></select>
+      </label>
+      <label>Customer account ID
+        <input id="f-id" type="number" min="1" value="2001">
+      </label>
+      <label>Exact amount
+        <input id="f-amount" type="number" min="0.0000001" step="0.1" value="2">
+      </label>
+      <label>Label shown to the customer, optional
+        <input id="f-label" type="text" placeholder="Community dues, January">
+      </label>
+      <p class="mono small" id="customer-link"></p>
+      <button id="copy-link">Copy customer link</button>
+      <p class="hint"><a id="open-link" href="#">Open this customer page</a></p>
+      <p class="hint">Vault contract <span class="mono small" id="pay-vault">loading</span>. Source and operator tools: <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">github.com/Ajengayukusu/muxport</a></p>
+    </div>
+  </section>
+</main>
+<script src="deposit.js"></script>
+</body>
+</html>

@@ -121,12 +121,29 @@ export function emptyState(firstMuxedId = "2001"): LedgerState {
 
 export class Engine {
   state: LedgerState;
-  private seen = new Set<string>();
+  // Indexes keep reconciliation near constant time per deposit at
+  // custodian scale. State arrays stay the source of truth, the
+  // indexes are rebuilt from state on construction.
+  private depositByKey = new Map<string, DepositRecord>();
+  private accountById = new Map<string, VirtualAccount>();
+  private expectationsById = new Map<string, Expectation[]>();
+  private creditedIds = new Set<string>();
+  private creditedByAccount = new Map<string, bigint>();
 
   constructor(state: LedgerState = emptyState()) {
     this.state = state;
     for (const d of state.deposits) {
-      this.seen.add(`${d.txHash}:${d.eventIndex}`);
+      this.depositByKey.set(`${d.txHash}:${d.eventIndex}`, d);
+      this.addCredited(d);
+    }
+    for (const a of state.accounts) {
+      if (!this.accountById.has(a.muxedId)) this.accountById.set(a.muxedId, a);
+    }
+    for (const e of state.expectations) {
+      const list = this.expectationsById.get(e.muxedId) ?? [];
+      list.push(e);
+      this.expectationsById.set(e.muxedId, list);
+      if (e.status === "credited") this.creditedIds.add(e.muxedId);
     }
   }
 
@@ -140,11 +157,14 @@ export class Engine {
       createdAt: now.toISOString(),
     };
     this.state.accounts.push(account);
+    if (!this.accountById.has(account.muxedId)) {
+      this.accountById.set(account.muxedId, account);
+    }
     return account;
   }
 
   accountByMuxedId(muxedId: string): VirtualAccount | undefined {
-    return this.state.accounts.find((a) => a.muxedId === muxedId);
+    return this.accountById.get(muxedId);
   }
 
   expectPayment(
@@ -168,6 +188,9 @@ export class Engine {
       expiresAt: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
     };
     this.state.expectations.push(expectation);
+    const list = this.expectationsById.get(muxedId) ?? [];
+    list.push(expectation);
+    this.expectationsById.set(muxedId, list);
     return expectation;
   }
 
@@ -178,11 +201,8 @@ export class Engine {
    */
   applyDeposit(event: DepositEvent): DepositRecord {
     const key = `${event.txHash}:${event.eventIndex}`;
-    const existing = this.state.deposits.find(
-      (d) => `${d.txHash}:${d.eventIndex}` === key,
-    );
+    const existing = this.depositByKey.get(key);
     if (existing) return existing;
-    this.seen.add(key);
 
     const amount = BigInt(event.amount);
     const record: DepositRecord = {
@@ -200,29 +220,31 @@ export class Engine {
     if (!account || event.muxedId === null) {
       // Unknown customer ID, or no ID at all. Never guess an owner.
       this.state.deposits.push(record);
+      this.depositByKey.set(key, record);
+      this.addCredited(record);
       return record;
     }
 
     if ((event.asset ?? "XLM") !== (account.asset ?? "XLM")) {
       // Right customer, wrong pooled asset. Never credit across assets.
       this.state.deposits.push(record);
+      this.depositByKey.set(key, record);
+      this.addCredited(record);
       return record;
     }
 
-    const open = this.state.expectations.find(
-      (e) =>
-        e.muxedId === event.muxedId &&
-        (e.status === "expected" || e.status === "partial"),
+    const open = (this.expectationsById.get(event.muxedId) ?? []).find(
+      (e) => e.status === "expected" || e.status === "partial",
     );
 
     if (!open) {
       // The account exists but nothing is owed. If a past expectation
       // was already credited, this is a duplicate payment.
-      const credited = this.state.expectations.some(
-        (e) => e.muxedId === event.muxedId && e.status === "credited",
-      );
+      const credited = this.creditedIds.has(event.muxedId);
       record.outcome = credited ? "duplicate" : "unmatched";
       this.state.deposits.push(record);
+      this.depositByKey.set(key, record);
+      this.addCredited(record);
       return record;
     }
 
@@ -232,6 +254,8 @@ export class Engine {
       open.status = "expired";
       record.outcome = "expired";
       this.state.deposits.push(record);
+      this.depositByKey.set(key, record);
+      this.addCredited(record);
       return record;
     }
 
@@ -249,6 +273,7 @@ export class Engine {
     } else if (total === expected) {
       open.paid = total.toString();
       open.status = "credited";
+      this.creditedIds.add(open.muxedId);
       open.creditedTxHash = event.txHash;
       record.outcome = "credited";
       record.creditedAmount = amount.toString();
@@ -269,18 +294,24 @@ export class Engine {
     }
 
     this.state.deposits.push(record);
+      this.depositByKey.set(key, record);
+      this.addCredited(record);
     return record;
+  }
+
+  private addCredited(record: DepositRecord): void {
+    if (record.muxedId === null) return;
+    const credited = BigInt(record.creditedAmount);
+    if (credited === 0n) return;
+    for (const key of [record.muxedId, `${record.muxedId}:${record.asset ?? "XLM"}`]) {
+      this.creditedByAccount.set(key, (this.creditedByAccount.get(key) ?? 0n) + credited);
+    }
   }
 
   /** Virtual balance in stroops: credited minus refunded. */
   balanceOf(muxedId: string, asset?: string): bigint {
-    let balance = 0n;
-    for (const d of this.state.deposits) {
-      if (d.muxedId !== muxedId) continue;
-      if (asset !== undefined && (d.asset ?? "XLM") !== asset) continue;
-      balance += BigInt(d.creditedAmount);
-    }
-    return balance;
+    const key = asset === undefined ? muxedId : `${muxedId}:${asset}`;
+    return this.creditedByAccount.get(key) ?? 0n;
   }
 
   refundQueue(): DepositRecord[] {

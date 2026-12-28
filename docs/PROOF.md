@@ -3,6 +3,88 @@
 All entries are Stellar testnet. Explorer base:
 https://stellar.expert/explorer/testnet/tx/
 
+## Current live vaults, hardened 28 Dec 2026
+
+An outside review found two real contract holes, both verified in
+our own code before fixing: initialize did not require the admin
+authorization, so a fresh vault could be claimed between deploy
+and initialize, and publish_liabilities could lower the total, so
+the operator could talk the solvency lock down before draining.
+Both are fixed, tested, and redeployed. Sections below this one
+are the dated history on the previous vaults.
+
+Fixes: initialize requires admin.require_auth. publish_liabilities
+rejects a total below the previous epoch total with error 8. The
+total only decreases through settle, which pays a named recipient
+and lowers the total by the same amount atomically, emitting a
+Settled event. Contract tests: 16 passed, including initialize
+without auth rejected, publish cannot lower total, settle pays
+and lowers atomically, settle above total rejected.
+
+- WASM upload tx: 1423bf1b4e86c41c6b433ecbd974678584f993aa16ff15eeca500f852c975d2a
+- XLM vault: CC6NOIDWVF7EZVG6U7C64YFN42OXEOW6KMFPXUEIJKQ5GQZNJQBIEZFP
+  deploy tx 8ecf51743ef5963fd96ce0c2469bf7bf070e297093aa00013434820f19d52021,
+  initialize tx ce606dec0e8fce411d046a8eb5163c5c3883df04342ddbf909f787302658cd5d
+- USDC vault: CANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZD4GW
+  deploy tx cfaf88566efecc89a59756010b16d083f7e500f1e4feb88abf77d2a78644b6f1,
+  initialize tx d06b1578bd992459c7dbfee0ae77792d28bddc26026ece3d5f41c8190ad12c41
+
+XLM full cycle on the hardened vault, npm run proof:
+exact 2 XLM to 2001 credited tx
+eb3c8e4dd7b3a6478125bee0449da0ec62eea7ebfce0d87601c91e62155d6f1f,
+duplicate fail closed tx
+e42b5d8a20e860d9d02e986f44a9459ba3dfc62edc03e7f911a41d9cf08e5823,
+unknown ID 999999 unmatched tx
+f9cd324df09d4add6512bb0e9b17c83753dbc1c7e72b564323daef8d77aa578e,
+exact 3 XLM to 2002 credited tx
+c8211a5addb0c7a72adf8888e63980466f89b7c59041e953e5f148846d315c4b,
+duplicate refund tx
+b0f5d219900fd0c288cbb69e2c4a8b5efef0c15dbfd7599dd42a857544fb79a6,
+liabilities epoch 1 tx
+3ae038a9538137b26f37734a76e5fd2af5ad16d7aeda079debc2379ee0535196,
+5 XLM owed to 2 accounts against 6 XLM pooled, both customers
+included and solvent. Hide attack caught, inflate rejected error
+7, drain rejected error 6. Surplus withdraw 0.5 XLM tx
+a170a379a7efc91a1afcaf0743f4e7a35eca52f70616fb342602c955592193e6.
+
+Settle proof: simulating publish of a total one stroop lower was
+rejected with error 8. Settling account 2001 paid 2 XLM out and
+lowered the total from 5 to 3 XLM atomically, epoch 2, tx
+6af0a2456a13a40cdfebd4fdd1282db2bfd228e0499e3b70a312d12ac896bfa7,
+root da6c4cd6282877c83b8d9c7ff1a217a1c40987a6410dd539b16d87bfad5e0fb7,
+pooled 3.5 XLM, account 2002 inclusion verified against the new
+root. The demo attack panel now has a fourth button, lower the
+total owed without paying, simulated against the contract.
+
+USDC full cycle on the hardened vault, npm run proof:usdc:
+exact 5 USDC to 3001 credited tx
+48f327bb144df65f75e02ba8ed099731c940dc50c17fc91ca463ed29f9d68fad,
+duplicate fail closed tx
+a712b7c11ed119a2567739fa881c38be7f384a355353fc972df6675b1a75e4cf,
+liabilities epoch 1 tx
+d709207c13a9e285a87b4eb5feda9fd5ca9b1f16a89c21963cf57c8212fe4578,
+5 USDC owed to 2 accounts against 10 USDC pooled, inclusion true,
+inflate and drain simulations rejected error 7 and error 6.
+Machine readable log: docs/usdc-proof.json.
+
+Customer deposit page:
+https://ajengayukusu.github.io/muxport/deposit.html?asset=USDC&id=3001&amount=5&label=Monthly%20dues
+Exact amount, W address with QR, live status from public RPC
+events, and a treasurer link builder. Source src/deposit.ts.
+
+Current tests: 28 TypeScript tests including seeded property
+tests over 300 randomized deposit storms, 5 SDK tests, 16
+contract tests, TypeScript compiler clean. Benchmarks in
+docs/BENCHMARKS.md, threat model in docs/SECURITY.md.
+
+Honest limits unchanged: testnet only, not audited by a third
+party, no real funds, no pilot partner, custodial by design. An
+operator can still settle to an address they control, visible on
+chain in the Settled event, and can omit a customer from a new
+root, detectable by that customer. MuxPort proves attribution
+and published solvency with a lock the operator cannot talk down,
+not trustlessness.
+
 ## Deployment, 20 Dec 2026
 
 - WASM upload tx: e0eaf9659e030bd516ca1a1b980524d6710e26871c296b3312a60908a268937d
@@ -199,7 +281,7 @@ b5eb948c5e66e0394d34ef094a6090d5970d224a96a7bbbc8d2f071469f7cfb0,
 bought 20 USDC on the SDEX in tx
 4f59a42f574525366c57a56e48e3bec98024dba8b19d5c4075d8b44355c0b505.
 Exact 5 USDC to account 3001 W address
-WAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHKAAAAAAAAAALXFFJK
+WANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZCAAAAAAAAAALXEI6M
 credited in tx
 5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659.
 Duplicate 5 USDC failed closed in tx

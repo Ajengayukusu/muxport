@@ -185,6 +185,28 @@ export async function publishLiabilities(
   ]);
 }
 
+/**
+ * Settle a customer payout: the contract pays the recipient and
+ * lowers the published liabilities total by the same amount in one
+ * transaction, storing the fresh root over remaining balances.
+ * This is the only way the total can decrease.
+ */
+export async function settleLiabilities(
+  admin: Keypair,
+  vaultContractId: string,
+  to: string,
+  amountStroops: bigint,
+  rootHex: string,
+  count: number,
+): Promise<{ hash: string; ledger: number }> {
+  return invokeContract(admin, vaultContractId, "settle", [
+    new Address(to).toScVal(),
+    nativeToScVal(amountStroops, { type: "i128" }),
+    nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
+    nativeToScVal(count, { type: "u32" }),
+  ]);
+}
+
 /** Read the published liabilities snapshot from the contract. */
 export async function readLiabilities(
   reader: Keypair,

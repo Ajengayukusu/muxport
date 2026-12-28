@@ -40,6 +40,8 @@ pub enum VaultError {
     InsufficientBalance = 5,
     SolvencyBreach = 6,
     LiabilitiesExceedBalance = 7,
+    LiabilitiesDecrease = 8,
+    NoLiabilities = 9,
 }
 
 #[contracttype]
@@ -116,6 +118,15 @@ pub struct LiabilitiesPublished {
 }
 
 #[contractevent]
+pub struct Settled {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+    pub epoch: u64,
+    pub total: i128,
+}
+
+#[contractevent]
 pub struct Pause {
     #[topic]
     pub admin: Address,
@@ -132,8 +143,12 @@ pub struct MuxPortVault;
 
 #[contractimpl]
 impl MuxPortVault {
-    /// Set the operator admin and the pooled asset. Callable once.
+    /// Set the operator admin and the pooled asset. Callable once,
+    /// and only with the admin authorization, so nobody can claim a
+    /// freshly deployed vault in the window between deploy and
+    /// initialize by naming themselves admin.
     pub fn initialize(env: Env, admin: Address, asset: Address) -> Result<(), VaultError> {
+        admin.require_auth();
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(VaultError::AlreadyInitialized);
         }
@@ -183,9 +198,11 @@ impl MuxPortVault {
         }
         // Solvency lock: while liabilities are published, the pooled
         // balance may not drop below the total owed to customers.
-        // Refunds and payouts above that line still work. Paying a
-        // customer out means publishing a fresh root with the lower
-        // total first, which leaves an on-chain trail.
+        // Refunds of money that was never owed come out of the
+        // surplus above that line. Paying a customer what they are
+        // owed goes through settle, which lowers the total and the
+        // pooled balance atomically. Publishing a lower total by
+        // itself is rejected, so the lock cannot be talked down.
         if let Some(liabilities) = Self::liabilities(env.clone()) {
             if held - amount < liabilities.total {
                 return Err(VaultError::SolvencyBreach);
@@ -219,6 +236,15 @@ impl MuxPortVault {
         if total > held {
             return Err(VaultError::LiabilitiesExceedBalance);
         }
+        // The total may rise as deposits credit, and may stay equal
+        // for a fresh root over the same balances. It may never fall
+        // here: a lower total is only legitimate when a customer was
+        // actually paid, and that path is settle.
+        if let Some(previous) = Self::liabilities(env.clone()) {
+            if total < previous.total {
+                return Err(VaultError::LiabilitiesDecrease);
+            }
+        }
         let epoch = Self::liabilities(env.clone()).map(|l| l.epoch + 1).unwrap_or(1);
         let snapshot = Liabilities {
             root: root.clone(),
@@ -235,6 +261,59 @@ impl MuxPortVault {
             root,
             total,
             count,
+        }
+        .publish(&env);
+        Ok(epoch)
+    }
+
+    /// Pay a customer what they are owed and lower the published
+    /// total by exactly that amount, atomically, with the fresh
+    /// root over the remaining balances. This is the only way the
+    /// liabilities total can decrease, and the recipient and amount
+    /// land on chain in the Settled event. Admin only.
+    pub fn settle(
+        env: Env,
+        to: Address,
+        amount: i128,
+        root: BytesN<32>,
+        count: u32,
+    ) -> Result<u64, VaultError> {
+        let admin = admin(&env)?;
+        admin.require_auth();
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let previous = Self::liabilities(env.clone()).ok_or(VaultError::NoLiabilities)?;
+        if amount > previous.total {
+            return Err(VaultError::LiabilitiesDecrease);
+        }
+        let asset = asset(&env)?;
+        let client = token::TokenClient::new(&env, &asset);
+        let held = client.balance(&env.current_contract_address());
+        if amount > held {
+            return Err(VaultError::InsufficientBalance);
+        }
+        let total = previous.total - amount;
+        let epoch = previous.epoch + 1;
+        client.transfer(&env.current_contract_address(), &to, &amount);
+        env.storage().instance().set(
+            &DataKey::Liabilities,
+            &Liabilities {
+                root,
+                total,
+                count,
+                epoch,
+            },
+        );
+        extend_ttl(&env);
+        Settled {
+            to,
+            amount,
+            epoch,
+            total,
         }
         .publish(&env);
         Ok(epoch)
@@ -398,7 +477,7 @@ mod test {
         assert_eq!(snapshot.total, 600_000);
         assert_eq!(snapshot.count, 3);
         assert_eq!(snapshot.epoch, 1);
-        let epoch = vault.publish_liabilities(&root(8, &f.env), &500_000, &3);
+        let epoch = vault.publish_liabilities(&root(8, &f.env), &600_000, &3);
         assert_eq!(epoch, 2);
         assert_eq!(vault.liabilities().unwrap().epoch, 2);
     }
@@ -444,6 +523,84 @@ mod test {
         assert!(vault
             .try_publish_liabilities(&root(3, &f.env), &10, &1)
             .is_err());
+    }
+
+    #[test]
+    fn initialize_without_admin_auth_rejected() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let sac = env.register_stellar_asset_contract_v2(admin.clone());
+        let vault_id = env.register(MuxPortVault, ());
+        let vault = MuxPortVaultClient::new(&env, &vault_id);
+        // No authorization entries: claiming the vault must fail,
+        // even naming a victim as admin.
+        env.mock_auths(&[]);
+        assert!(vault.try_initialize(&admin, &sac.address()).is_err());
+        // With the admin authorization it succeeds exactly once.
+        env.mock_all_auths();
+        vault.initialize(&admin, &sac.address());
+        assert_eq!(vault.admin(), admin);
+    }
+
+    #[test]
+    fn publish_cannot_lower_total() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        vault.publish_liabilities(&root(7, &f.env), &600_000, &3);
+        // Talking the total down without paying anyone is rejected.
+        assert_eq!(
+            vault.try_publish_liabilities(&root(8, &f.env), &599_999, &3),
+            Err(Ok(VaultError::LiabilitiesDecrease))
+        );
+        assert_eq!(vault.liabilities().unwrap().total, 600_000);
+        // Equal and higher totals still publish.
+        vault.publish_liabilities(&root(8, &f.env), &600_000, &3);
+        vault.publish_liabilities(&root(9, &f.env), &700_000, &4);
+        assert_eq!(vault.liabilities().unwrap().total, 700_000);
+    }
+
+    #[test]
+    fn settle_pays_customer_and_lowers_total_atomically() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.publish_liabilities(&root(7, &f.env), &600_000, &3);
+        let epoch = vault.settle(&customer, &250_000, &root(8, &f.env), &2);
+        assert_eq!(epoch, 2);
+        assert_eq!(vault.balance(), 750_000);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&customer), 250_000);
+        let snapshot = vault.liabilities().unwrap();
+        assert_eq!(snapshot.total, 350_000);
+        assert_eq!(snapshot.count, 2);
+        // The solvency lock now guards the new total.
+        vault.withdraw(&customer, &400_000);
+        assert_eq!(
+            vault.try_withdraw(&customer, &1),
+            Err(Ok(VaultError::SolvencyBreach))
+        );
+    }
+
+    #[test]
+    fn settle_above_total_or_without_liabilities_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        assert_eq!(
+            vault.try_settle(&customer, &10, &root(1, &f.env), &1),
+            Err(Ok(VaultError::NoLiabilities))
+        );
+        vault.publish_liabilities(&root(7, &f.env), &600_000, &3);
+        assert_eq!(
+            vault.try_settle(&customer, &600_001, &root(8, &f.env), &2),
+            Err(Ok(VaultError::LiabilitiesDecrease))
+        );
+        assert_eq!(
+            vault.try_settle(&customer, &0, &root(8, &f.env), &2),
+            Err(Ok(VaultError::InvalidAmount))
+        );
+        assert_eq!(vault.balance(), 1_000_000);
+        assert_eq!(vault.liabilities().unwrap().total, 600_000);
     }
 
     #[test]

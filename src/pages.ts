@@ -23,8 +23,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const VAULT = "CAB4JOFBSJR2HOVQ6AHYDJNKMYV54SR6A5HUCMG44CUTRSMQZ7GY4NAB";
-const USDC_VAULT = "CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP";
+const VAULT = "CC6NOIDWVF7EZVG6U7C64YFN42OXEOW6KMFPXUEIJKQ5GQZNJQBIEZFP";
+const USDC_VAULT = "CANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZD4GW";
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 // Operator admin public key. Simulations need no secret and no
 // signature, so the judge browser can ask the contract itself
@@ -352,20 +352,20 @@ $("verify-liabilities").onclick = () =>
     if (!published) throw new Error("no liabilities root on chain");
     const onChainRoot = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
     const proofDoc = await (await fetch("liabilities-proof.json")).json();
-    const leaf = proofDoc.leaves.find((l: { muxedId: string }) => l.muxedId === "2001");
+    const leaf = proofDoc.leaves.find((l: { muxedId: string }) => l.muxedId === "2002");
     const included = await verifyInclusion(
-      "2001", leaf.balance, proofDoc.proofs["2001"], onChainRoot, String(published.total),
+      "2002", leaf.balance, proofDoc.proofs["2002"], onChainRoot, String(published.total),
     );
     const pooled = await refreshPooledBalance();
     const solvent = BigInt(String(published.total)) <= pooled;
     addRow(
       included && solvent ? "solvent" : "check",
       included && solvent ? "credited" : "partial",
-      `Operator epoch ${published.epoch}, already published on chain, owes ${xlm(BigInt(String(published.total)))} to ${published.count} operator accounts, pooled ${xlm(pooled)}. Operator account 2001 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}. Your browser demo balance is not in this epoch and is not verified here. It enters the next epoch after the operator syncs.`,
+      `Operator epoch ${published.epoch}, already published on chain, owes ${xlm(BigInt(String(published.total)))} to ${published.count} operator accounts, pooled ${xlm(pooled)}. Operator account 2002 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}. Your browser demo balance is not in this epoch and is not verified here. It enters the next epoch after the operator syncs.`,
       proofDoc.txHash,
     );
     setStatus(
-      `Operator epoch ${published.epoch} read from the contract. This proves operator account 2001, not your browser demo account. Inclusion against the on-chain root: ${included}. Total owed never exceeds the pooled balance: ${solvent}. Your demo balance enters the next epoch after the operator syncs.`,
+      `Operator epoch ${published.epoch} read from the contract. This proves operator account 2002, not your browser demo account. Inclusion against the on-chain root: ${included}. Total owed never exceeds the pooled balance: ${solvent}. Your demo balance enters the next epoch after the operator syncs.`,
     );
   });
 
@@ -432,19 +432,19 @@ $("attack-hide").onclick = () =>
   busy("Hiding a customer balance.", async () => {
     const proofDoc = await (await fetch("liabilities-proof.json")).json();
     const leaves = proofDoc.leaves as Leaf[];
-    const victim = leaves.find((l) => l.muxedId === "2001")!;
-    const cheating = await merkleSumRoot(leaves.filter((l) => l.muxedId !== "2001"));
+    const victim = leaves.find((l) => l.muxedId === "2002")!;
+    const cheating = await merkleSumRoot(leaves.filter((l) => l.muxedId !== "2002"));
     const included = await verifyInclusion(
-      "2001", victim.balance, proofDoc.proofs["2001"], cheating.root, cheating.total.toString(),
+      "2002", victim.balance, proofDoc.proofs["2002"], cheating.root, cheating.total.toString(),
     );
     addRow(
       included ? "check" : "caught",
       included ? "partial" : "duplicate",
-      `Operator attack, computed in your browser from the published epoch leaves: hide account 2001 (${xlm(BigInt(victim.balance))}) from the tree. Cheating root ${short(cheating.root)} owes ${xlm(cheating.total)}. Victim inclusion proof against the cheating root: ${included}. The omission is detected, not prevented. This is a local recomputation, no transaction sent.`,
+      `Operator attack, computed in your browser from the published epoch leaves: hide account 2002 (${xlm(BigInt(victim.balance))}) from the tree. Cheating root ${short(cheating.root)} owes ${xlm(cheating.total)}. Victim inclusion proof against the cheating root: ${included}. The omission is detected, not prevented. This is a local recomputation, no transaction sent.`,
       proofDoc.txHash,
     );
     setStatus(
-      `Hide attack caught. Account 2001 proof verifies against the honest on-chain root and fails against the cheating root. Detection is the guarantee, prevention is not claimed.`,
+      `Hide attack caught. Account 2002 proof verifies against the honest on-chain root and fails against the cheating root. Detection is the guarantee, prevention is not claimed.`,
     );
   });
 
@@ -499,6 +499,34 @@ $("attack-drain").onclick = () =>
     );
     setStatus(
       `Drain attack rejected by the solvency lock in simulation. The pooled balance cannot drop below the published total owed. No transaction was sent.`,
+    );
+  });
+
+$("attack-lower").onclick = () =>
+  busy("Lowering the total owed.", async () => {
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const attempted = BigInt(String(published.total)) - 1n;
+    const rootHex = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sim = await simulateCall(
+      "publish_liabilities",
+      [
+        nativeToScVal(hexToBytes(rootHex), { type: "bytes" }),
+        nativeToScVal(attempted, { type: "i128" }),
+        nativeToScVal(Number(published.count), { type: "u32" }),
+      ],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Operator attack, simulated against the vault contract as the admin account, nothing sent: publish a total one stroop lower, ${xlm(attempted)} instead of ${xlm(BigInt(String(published.total)))}, without paying any customer. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""} The total only falls through settle, which pays a named recipient the same amount in the same transaction.`,
+    );
+    setStatus(
+      `Lower attack rejected by the contract in simulation. The operator cannot talk the solvency lock down. No transaction was sent.`,
     );
   });
 

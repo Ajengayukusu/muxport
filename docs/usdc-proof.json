@@ -2,23 +2,23 @@
   "asset": "USDC",
   "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   "sacId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  "vaultId": "CAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHL2IP",
-  "deployTx": "62af7e19ced900fdfd2fea40447a51106ba085c6dd49c440c1e44dff1097863d",
-  "initTx": "9e5da543c94ba14e0124330efb1b55bc84d74e36554d496ce0d93fcae4377dda",
-  "buyUsdcTx": "4f59a42f574525366c57a56e48e3bec98024dba8b19d5c4075d8b44355c0b505",
+  "vaultId": "CANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZD4GW",
+  "deployTx": "cfaf88566efecc89a59756010b16d083f7e500f1e4feb88abf77d2a78644b6f1",
+  "initTx": "d06b1578bd992459c7dbfee0ae77792d28bddc26026ece3d5f41c8190ad12c41",
+  "buyUsdcTx": "339d100f0f712b99d04c7c89c79393e85e7490b200a09f9bf065b9645f58fd60",
   "muxedId": "3001",
-  "wAddress": "WAFIYU66LYAVFSHTI4VGVYI6F34ZST3LVOX24LALC3K6QO5UXBTHKAAAAAAAAAALXFFJK",
-  "exactTx": "5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659",
-  "duplicateTx": "f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277",
+  "wAddress": "WANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZCAAAAAAAAAALXEI6M",
+  "exactTx": "48f327bb144df65f75e02ba8ed099731c940dc50c17fc91ca463ed29f9d68fad",
+  "duplicateTx": "a712b7c11ed119a2567739fa881c38be7f384a355353fc972df6675b1a75e4cf",
   "reconciled": [
     {
-      "txHash": "5aacdd241aeb1ba6e5583efc3b6ecc620650fe3042b69239f1eed3b38115e659",
+      "txHash": "48f327bb144df65f75e02ba8ed099731c940dc50c17fc91ca463ed29f9d68fad",
       "outcome": "credited",
       "credited": "50000000",
       "refundQueued": "0"
     },
     {
-      "txHash": "f89f7a97c36d6e3b5ba66e23c6bca6f170b56f91c4462b4e634fadc246e3c277",
+      "txHash": "a712b7c11ed119a2567739fa881c38be7f384a355353fc972df6675b1a75e4cf",
       "outcome": "duplicate",
       "credited": "0",
       "refundQueued": "50000000"
@@ -26,7 +26,7 @@
   ],
   "virtualBalanceUsdc": "50000000",
   "liabilities": {
-    "txHash": "042d5726b69b71f532751a9e8a21c9e8827d45d46e84c74c919bb94592426cb9",
+    "txHash": "d709207c13a9e285a87b4eb5feda9fd5ca9b1f16a89c21963cf57c8212fe4578",
     "root": "e4efc51810a4cc70a511e3925498aa4ef459b863fd647e87805b118cff2c0aac",
     "total": "50000000",
     "count": 2,
@@ -65,6 +65,5 @@
     "inflateError": "HostError: Error(Contract, #7)",
     "drainRejected": true,
     "drainError": "HostError: Error(Contract, #6)"
-  },
-  "trustlineTx": "b5eb948c5e66e0394d34ef094a6090d5970d224a96a7bbbc8d2f071469f7cfb0"
+  }
 }
