@@ -84,6 +84,15 @@ npm test
   transfer to the W address, gated the same way. It reads
   payout_of first and refuses before building or sending any
   transfer when no payout is registered.
+- `client.paidCheckpointCount(asset, readerPublicKey, muxedId)`:
+  read how many payout checkpoint entries a customer has.
+- `client.refreshCheckpoints(asset, signer, muxedId, startIndex,
+  count)`: permissionless grouped TTL refresh for one bounded
+  range, at most 64 checkpoints per transaction.
+- `client.refreshAllCheckpoints(asset, signer, muxedId)`: official
+  keeper path. Reads the checkpoint count from chain, then
+  refreshes every range in bounded transactions. Any funded
+  signer may pay rent, no admin or customer authorization needed.
 - `client.liabilities(asset, readerPublicKey)`: read the published
   proof of liabilities snapshot from the vault contract.
 - `client.verifyLiabilities(asset, readerPublicKey, muxedId,

@@ -2,21 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   Keypair,
+  MAX_REFRESH_CHECKPOINTS_PER_TX,
   MuxPortClient,
   USDC,
   XLM,
   expectPayment,
   issueVirtualAccount,
   muxedContractAddress,
+  checkpointRefreshRanges,
   reconcile,
   verifyInclusion,
 } from "../dist/index.js";
 
 test("issue virtual account builds a W address per asset vault", () => {
   const usdc = issueVirtualAccount(USDC, 3001n);
-  assert.equal(usdc.wAddress, "WDWXIWCJNKQLYGB2WAWVB2WF3YWOVCNXAT2WUBDZ6YSJT6OPMT3FGAAAAAAAAAALXG4CA");
+  assert.equal(usdc.wAddress, "WBXZ2MAGFBRAXVQO7CFPVRD63R5LDHR56LB77N4OLMMFSU2PWKEKSAAAAAAAAAALXHHA4");
   const xlm = issueVirtualAccount(XLM, 2001n);
-  assert.ok(xlm.wAddress.startsWith("WA7VDLTM"));
+  assert.ok(xlm.wAddress.startsWith("WCJI6PQU"));
   assert.notEqual(usdc.wAddress, xlm.wAddress);
 });
 
@@ -129,4 +131,38 @@ test("client.pay completes a real small testnet payment", async () => {
   const result = await client.pay(payer, account, 100_000n);
   assert.match(result.hash, /^[0-9a-f]{64}$/);
   assert.ok(result.ledger > 0);
+});
+
+
+test("checkpoint refresh ranges are bounded per transaction", () => {
+  assert.equal(MAX_REFRESH_CHECKPOINTS_PER_TX, 64);
+  assert.deepEqual(checkpointRefreshRanges(0), []);
+  assert.deepEqual(checkpointRefreshRanges(300), [
+    { startIndex: 0, count: 64 },
+    { startIndex: 64, count: 64 },
+    { startIndex: 128, count: 64 },
+    { startIndex: 192, count: 64 },
+    { startIndex: 256, count: 44 },
+  ]);
+  assert.throws(() => checkpointRefreshRanges(300, 65), /between 1 and 64/);
+});
+
+test("keeper reads checkpoint count and refreshes bounded range on chain", async () => {
+  const client = new MuxPortClient();
+  const reader = "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ";
+  const count = await client.paidCheckpointCount(XLM, reader, 2002n);
+  assert.ok(count >= 3);
+  const keeper = Keypair.random();
+  const funded = await fetch(
+    `https://friendbot.stellar.org/?addr=${keeper.publicKey()}`,
+  );
+  assert.ok(funded.ok);
+  const result = await client.refreshAllCheckpoints(XLM, keeper, 2002n);
+  assert.equal(result.totalCheckpoints, count);
+  assert.equal(result.refreshed, count);
+  assert.ok(result.transactions.length >= 1);
+  for (const tx of result.transactions) {
+    assert.ok(tx.count <= MAX_REFRESH_CHECKPOINTS_PER_TX);
+    assert.match(tx.hash, /^[0-9a-f]{64}$/);
+  }
 });

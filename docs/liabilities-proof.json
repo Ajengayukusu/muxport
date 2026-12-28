@@ -1,9 +1,9 @@
 {
   "epoch": 8,
-  "txHash": "e415143938e9b0744d03473a6b76530e445b1ea08a31a34f4528d75d5d3fb884",
-  "claimExitTx": "1ceacd2c5f4db1527989839a0d6647497e3a40f83452478420c05aa307bacc13",
-  "pausedClaimExitTx": "e6ee8d2629e36c7e7d3c8c040fe29deef7a006e32319a2e051ab010509a3437e",
-  "historicalClaimExitTx": "f9f2767a03415a66e5dc2c281a9c6e9d9f49f768e97314af5c5452f5e09b65d4",
+  "txHash": "9c5eedb2270c39d5c4b4b6c01769a9f05038151df85a3e46d118c198975fa0f2",
+  "claimExitTx": "2bf3e241b0d237018f954448c42c5e07958a1426274dd17672959cd316e85470",
+  "pausedClaimExitTx": "26423ab326bdf7bcbd2ce4257e4b3c3828a3f8140754eb5987ba8a671807e3fe",
+  "historicalClaimExitTx": "a2025c95d75cfd777141c0ddc8bac5c117a34fa413f081f925e8e16049e5396a",
   "historicalEpoch": 5,
   "historicalBalance": "20000000",
   "historicalProof": [

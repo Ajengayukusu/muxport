@@ -750,3 +750,73 @@ payout registration for 3001
 public deposit page passes its payout gate.
 
 Tests at this proof: 29 TypeScript, 9 SDK, 33 contract, 71 passed.
+
+## Final technical closure: grouped checkpoint refresh, 29 Dec 2026
+
+Grouped permissionless checkpoint refresh closes the last TTL
+scaling gap. `refresh_checkpoints(customer_id, start, count)`
+extends at most 64 PaidCheckpoint entries per transaction and
+rejects larger ranges with error 19. The SDK keeper path reads
+`paid_checkpoint_count` from chain, then
+`refreshAllCheckpoints` refreshes bounded ranges sequentially.
+A checkpoint entry missing after TTL expiry while its meta
+count survives now fails closed with typed error 18
+CheckpointMissing in paid_after and claim paths, never an
+unwrap trap and never treated as zero paid. Contract test
+`hundreds_of_checkpoints_refresh_grouped_near_ttl_then_historical_exit`
+creates 300 real payout checkpoints, advances the ledger to
+near maximum TTL, refreshes base records and all 300
+checkpoints in ranges of 64 with no auth entries, advances
+past the original maximum window, then historical exit against
+epoch 1 pays exactly the remaining 1_000 and a second claim
+rejects error 11. `missing_checkpoint_fails_closed_not_trap`
+covers the missing-entry and range-bound cases.
+
+Deployed WASM SHA256:
+`6f78cca4838249fcec0b79bb31af096d2422259ca953a122b58636f79b4ffe01`
+(27,429 bytes optimized), upload tx
+33f67477253ca73c8af3b26df632a016039214d5a09c548732d6f92db67f5377.
+Both live vaults run this exact WASM hash.
+
+XLM vault CCJI6PQU56KL2AULIVB22QD2IYWDBRZ3XLBM6HR5SMPIAZXUZDFTK2QW,
+deploy tx 5f129d78a59ba2ce4a4919d46197a21bcfc3be67412506123e1a812763f1f029,
+initialize tx e9d28cb762f777ba99377e7db5a6090c682a5b736993386c1107667c19dd0d91.
+Full proof cycle rerun: exact b7508f1d343f4dcb3d103e76de6d3985e4345e06ae0b8aa95aebfefd2d860784,
+duplicate d9c148f2f5fbc10efcadb747bfc1db882dc6a5a6b202fa7459c1e7905b6224ab,
+refund 22acea3c45cf52b33c3464683a9d29a8b772aa0931016a28e905058a297eef80,
+unknown a515044c95286973190d53ea2848c057a9aff438b7f4ab07b8d0362140d18db8,
+epoch 1 0e582d43615a8697c122fb712ffcc8a034ac8efe5636734eff9cb0131508a440,
+settle 455e51300a783ed7a73c2bed3b61478740df3f1e38acb204c337abe2536cb8cf,
+customer exit 2bf3e241b0d237018f954448c42c5e07958a1426274dd17672959cd316e85470,
+pause e3d357f2a45a0faec2e672fdd6e8e9a41d8bd8886940650d355522b1c103ede8,
+paused exit 26423ab326bdf7bcbd2ce4257e4b3c3828a3f8140754eb5987ba8a671807e3fe,
+omission e6b5e35daa22ba669dff6ba4b2e4a2bd5df6fa741ac5538e1940c3de5875346f,
+historical claim a2025c95d75cfd777141c0ddc8bac5c117a34fa413f081f925e8e16049e5396a,
+historical double claim simulated rejected error 11, final epoch 8
+9c5eedb2270c39d5c4b4b6c01769a9f05038151df85a3e46d118c198975fa0f2,
+3 XLM owed against 3.5 XLM pooled. Fresh unrelated account
+GC2HLYOVQPITCQOFTCY6UP2L6L4V4NSDRBO2M4EDFUJ5MHFW5HUDADAT refreshed
+epoch 5 and customer 2002 tx
+8fdc88ccb885ddba5d72b9f1aa56fe74bcac9c9a4ecd8ea41d0f99215090c923.
+Fresh keeper GC4UK6HO2J6A2BEBXKRNX3QYUOEYWQLBDHKADYDMBVJCM7IS66P66QOL
+read paid_checkpoint_count 3 for customer 2002 and grouped
+refreshAllCheckpoints refreshed all 3 in tx
+50eead7f86d77deee90b1c933d7c76c83e3ba95fd6d1ff79b25ff4b7409d18f4.
+Recording a credit with zero new inflow simulated rejected
+error 17, the reallocation guard.
+
+USDC vault CBXZ2MAGFBRAXVQO7CFPVRD63R5LDHR56LB77N4OLMMFSU2PWKEKTTUD,
+deploy tx 6babfa95f83da2dfc4db106c3c3fc022f6f5abced5c7952f19355cbbd16d1067,
+initialize tx e259487e43a17c50b7ab4788372d0a9fdf955e0b8623846196cc7f9d99dd9d4c,
+exact eae4ccffbacc8ef08791366e326b68c96773b2ee77866d4284b2029b09eb9a41,
+duplicate 6be4d77dbfe4e098dfc02a2a6f5c91e5472c4aedd1064b5c7c25dfbd3b166f05,
+record credit 732d722872b3e0471b1df41764a2155688edb8528f79e9e64a4e8702c2febc57,
+epoch 1 523bc7d296ddcf21b3e50060619a9c4f358fc9c2a001ccd777b15a178171c57f,
+payout registration for 3001
+12d55a66839326146eddd7e4b1e3a3a77c3eb9a242d57d7ac6132e14d6a9e0ee so the
+public deposit page passes its payout gate.
+
+Tests at this proof: 29 TypeScript, 11 SDK, 35 contract, 75 passed.
+Demo https://ajengayukusu.github.io/muxport/ and deposit page
+point at these vaults, logo docs/logo.png is the M mark with
+three customer dots, demo video https://youtu.be/0d_7II1go2U.

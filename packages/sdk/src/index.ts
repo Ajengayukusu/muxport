@@ -24,6 +24,41 @@ import {
 
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
 
+/** Contract-enforced bound for one grouped checkpoint refresh tx. */
+export const MAX_REFRESH_CHECKPOINTS_PER_TX = 64;
+
+export interface CheckpointRefreshRange {
+  startIndex: number;
+  count: number;
+}
+
+/** Split a checkpoint history into bounded refresh ranges. */
+export function checkpointRefreshRanges(
+  totalCheckpoints: number,
+  batchSize = MAX_REFRESH_CHECKPOINTS_PER_TX,
+): CheckpointRefreshRange[] {
+  if (!Number.isInteger(totalCheckpoints) || totalCheckpoints < 0) {
+    throw new Error("totalCheckpoints must be a non-negative integer");
+  }
+  if (
+    !Number.isInteger(batchSize) ||
+    batchSize < 1 ||
+    batchSize > MAX_REFRESH_CHECKPOINTS_PER_TX
+  ) {
+    throw new Error(
+      `batchSize must be between 1 and ${MAX_REFRESH_CHECKPOINTS_PER_TX}`,
+    );
+  }
+  const ranges: CheckpointRefreshRange[] = [];
+  for (let startIndex = 0; startIndex < totalCheckpoints; startIndex += batchSize) {
+    ranges.push({
+      startIndex,
+      count: Math.min(batchSize, totalCheckpoints - startIndex),
+    });
+  }
+  return ranges;
+}
+
 export interface PooledAsset {
   code: string;
   issuer: string | null;
@@ -35,7 +70,7 @@ export const XLM: PooledAsset = {
   code: "XLM",
   issuer: null,
   sacId: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  vaultId: "CA7VDLTMNFYYCPZTVHTU522K5ABYCAZEN6KD2SXLUDSMC5Z6FW27KH6N",
+  vaultId: "CCJI6PQU56KL2AULIVB22QD2IYWDBRZ3XLBM6HR5SMPIAZXUZDFTK2QW",
 };
 
 /** Circle USDC on Stellar testnet, with its own MuxPort vault. */
@@ -43,7 +78,7 @@ export const USDC: PooledAsset = {
   code: "USDC",
   issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   sacId: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  vaultId: "CDWXIWCJNKQLYGB2WAWVB2WF3YWOVCNXAT2WUBDZ6YSJT6OPMT3FG3CF",
+  vaultId: "CBXZ2MAGFBRAXVQO7CFPVRD63R5LDHR56LB77N4OLMMFSU2PWKEKTTUD",
 };
 
 export interface VirtualAccount {
@@ -318,6 +353,126 @@ export class MuxPortClient {
   ): Promise<DepositInstruction> {
     const payout = await this.payoutOf(account.asset, readerPublicKey, account.muxedId);
     return buildDepositInstruction(account, amount, payout, ttlSeconds);
+  }
+
+  /** Number of payout checkpoint entries stored for a customer. */
+  async paidCheckpointCount(
+    asset: PooledAsset,
+    readerPublicKey: string,
+    muxedId: bigint,
+  ): Promise<number> {
+    const source = await this.server.getAccount(readerPublicKey);
+    const tx = new TransactionBuilder(source, {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(asset.vaultId).call(
+          "paid_checkpoint_count",
+          nativeToScVal(muxedId, { type: "u64" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    const value = sim.result?.retval ? scValToNative(sim.result.retval) : 0;
+    return Number(value);
+  }
+
+  /**
+   * Permissionless grouped checkpoint TTL refresh for one bounded
+   * range. Any funded testnet signer may pay the rent; no admin
+   * or customer authorization is required by the contract.
+   */
+  async refreshCheckpoints(
+    asset: PooledAsset,
+    signer: Keypair,
+    muxedId: bigint,
+    startIndex: number,
+    count: number,
+  ): Promise<{ hash: string; ledger: number; refreshed: number }> {
+    if (!Number.isInteger(startIndex) || startIndex < 0) {
+      throw new Error("startIndex must be a non-negative integer");
+    }
+    if (
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > MAX_REFRESH_CHECKPOINTS_PER_TX
+    ) {
+      throw new Error(
+        `count must be between 1 and ${MAX_REFRESH_CHECKPOINTS_PER_TX}`,
+      );
+    }
+    const source = await this.server.getAccount(signer.publicKey());
+    const tx = new TransactionBuilder(source, {
+      fee: "100000",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(asset.vaultId).call(
+          "refresh_checkpoints",
+          nativeToScVal(muxedId, { type: "u64" }),
+          nativeToScVal(startIndex, { type: "u32" }),
+          nativeToScVal(count, { type: "u32" }),
+        ),
+      )
+      .setTimeout(120)
+      .build();
+    const prepared = await this.server.prepareTransaction(tx);
+    prepared.sign(signer);
+    const sent = await this.server.sendTransaction(prepared);
+    if (sent.status === "ERROR") throw new Error("sendTransaction failed");
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const result = await this.server.getTransaction(sent.hash);
+      if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const refreshed =
+          result.returnValue != null
+            ? Number(scValToNative(result.returnValue))
+            : 0;
+        return { hash: sent.hash, ledger: result.ledger, refreshed };
+      }
+      if (result.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw new Error(`transaction ${sent.hash} failed on chain`);
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new Error("transaction not confirmed in 60 seconds");
+  }
+
+  /**
+   * Official keeper path: read paid_checkpoint_count from chain,
+   * then refresh the whole history in bounded ranges.
+   */
+  async refreshAllCheckpoints(
+    asset: PooledAsset,
+    signer: Keypair,
+    muxedId: bigint,
+    batchSize = MAX_REFRESH_CHECKPOINTS_PER_TX,
+  ): Promise<{
+    totalCheckpoints: number;
+    refreshed: number;
+    transactions: { startIndex: number; count: number; hash: string; ledger: number }[];
+  }> {
+    const totalCheckpoints = await this.paidCheckpointCount(
+      asset,
+      signer.publicKey(),
+      muxedId,
+    );
+    const transactions = [];
+    let refreshed = 0;
+    for (const range of checkpointRefreshRanges(totalCheckpoints, batchSize)) {
+      const result = await this.refreshCheckpoints(
+        asset,
+        signer,
+        muxedId,
+        range.startIndex,
+        range.count,
+      );
+      refreshed += result.refreshed;
+      transactions.push({ ...range, hash: result.hash, ledger: result.ledger });
+    }
+    return { totalCheckpoints, refreshed, transactions };
   }
 
   /** Read the published proof of liabilities from a vault contract. */
