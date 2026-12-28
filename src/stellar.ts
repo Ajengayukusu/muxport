@@ -289,6 +289,30 @@ async function simulateContract(
 }
 
 /** Publish a proof of liabilities snapshot. Admin authorized. */
+export async function recordCredit(
+  admin: Keypair,
+  vaultContractId: string,
+  customerId: string,
+  amountStroops: bigint,
+): Promise<{ hash: string; ledger: number }> {
+  return invokeContract(admin, vaultContractId, "record_credit", [
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    nativeToScVal(amountStroops, { type: "i128" }),
+  ]);
+}
+
+export async function readCredited(
+  reader: Keypair,
+  vaultContractId: string,
+  customerId: string,
+): Promise<bigint> {
+  const sim = await simulateContract(reader, vaultContractId, "credited", [
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+  ]);
+  if (!sim.ok) throw new Error(`credited simulation failed: ${sim.error}`);
+  return BigInt(String(sim.value ?? 0));
+}
+
 export async function publishLiabilities(
   admin: Keypair,
   vaultContractId: string,

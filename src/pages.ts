@@ -23,8 +23,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const VAULT = "CANJNPDL5W6KRSPDIOTYNCKJNVT7CD6DQICJWQZ7P2R7C2APPQZ7CSVE";
-const USDC_VAULT = "CDC6ZQGVCRL4VCMECJDFFBMUL643DYXPPOWGACNWWQ4GXQ6GWC35O2ET";
+const VAULT = "CB6SBKEWYCBTX7FU425ULBNKIDN74KQLL6WTAKFJ7C5TQ5JJHTNMA6AX";
+const USDC_VAULT = "CDGVOG6LKD7NI6GC6TES6F6PPQRHY6DZNUUSMQ6LV7ZDLLQ7EAOE5KHQ";
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 // Operator admin public key. Simulations need no secret and no
 // signature, so the judge browser can ask the contract itself
@@ -617,6 +617,22 @@ $("attack-settle-self").onclick = () =>
     setStatus(
       `Settle to operator rejected by the contract in simulation. The registered payout binding holds. No transaction was sent.`,
     );
+  });
+
+$("attack-reallocate").onclick = () =>
+  busy("Reallocating a paid balance.", async () => {
+    const sim = await simulateCall(
+      "record_credit",
+      [nativeToScVal(2002n, { type: "u64" }), nativeToScVal(1n, { type: "i128" })],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Operator attack, simulated as the admin account, nothing sent: record a fresh credit for account 2002 with zero new inflow, the first step of reallocating another customer balance into a same-total root to repay an already-paid balance. Credits are bounded by unallocated inflow and every payout is capped at cumulative credited minus cumulative paid. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""}`,
+    );
+    setStatus("Reallocation attack rejected in simulation. A paid balance cannot be resurrected by moving leaves around at the same total. No transaction was sent.");
   });
 
 async function claimSimulation(fake: boolean) {

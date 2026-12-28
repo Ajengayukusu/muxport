@@ -575,3 +575,40 @@ Full XLM cycle rerun on the new vault, `npm run proof`:
 USDC cycle rerun on the new vault, `npm run proof:usdc`: exact 5 USDC tx [969bf534](https://stellar.expert/explorer/testnet/tx/969bf53455e005aa21425116ab8097dc73af18f67ea48857c3010d0a8fedbe2b), duplicate tx [287a6e5f](https://stellar.expert/explorer/testnet/tx/287a6e5fb3bcd137fcca8fa745b78d5cae115e240dda1fa3cbfb76617f4e69c6), epoch 1 tx [cdf9506f](https://stellar.expert/explorer/testnet/tx/cdf9506f7ec428d938658eeddbb64898cb3cec42c57082f4130014b8dd49dd12), 5 USDC owed to 2 accounts against 10 USDC pooled, inclusion verified, inflate and drain simulated rejected errors 7 and 6. Machine readable log: docs/usdc-proof.json.
 
 Tests at this proof: 29 TypeScript, 5 SDK, 30 contract, 64 passed, 0 failed, TypeScript compiler clean. New contract tests: paid_balance_cannot_resurrect_without_new_inflow and refresh_extends_ttl_permissionless_near_expiry.
+
+## Current live vaults: cumulative credit entitlement, 29 Dec 2026
+
+Same-total reallocation closed. Before this round, publishing a
+fresh root at an unchanged total reset root_epoch, so paid_after
+forgot earlier payouts: epoch 1 owed 2001 200k and 2002 300k,
+an omission root inflated 2001 to 500k, 2002 claimed 300k
+historically, then a root with 2001 0 and 2002 200k at the same
+200k total let 2002 claim again from 2001 money. Now legitimate
+credits are recorded per customer with record_credit, bounded by
+unallocated pooled inflow, the next publish total must rise by at
+least the pending credits, and every payout is capped at
+cumulative credited minus cumulative paid for that customer,
+independent of which root proves the balance. Contract test
+same_total_reallocation_cannot_repay_paid_customer runs the exact
+scenario: second claim rejected error 11, credit without inflow
+rejected error 17, 2001 still exits in full against epoch 1.
+Refresh also extends credited and paid-total records, and the
+refresh test now creates a real PaidAt record through a proven
+claim before advancing past the old TTL ceiling.
+
+- XLM vault `CB6SBKEWYCBTX7FU425ULBNKIDN74KQLL6WTAKFJ7C5TQ5JJHTNMA6AX`, deploy tx [fa889027](https://stellar.expert/explorer/testnet/tx/fa889027a5adab72071efe933e75dcb7dd958bfff9b56226d924f88bb2ca76ed), initialize tx [d7d39065](https://stellar.expert/explorer/testnet/tx/d7d390656113c4974ede8a736af62038753d5fcdd5c3bccb1e6a335726bec1a7)
+- USDC vault `CDGVOG6LKD7NI6GC6TES6F6PPQRHY6DZNUUSMQ6LV7ZDLLQ7EAOE5KHQ`, deploy tx [219eb33a](https://stellar.expert/explorer/testnet/tx/219eb33a1dabb07c9a43e24a2f8fea0c3b607a515c31533f0056b83068c4da61), initialize tx [c5c14058](https://stellar.expert/explorer/testnet/tx/c5c1405895cdd3a48e43a81cce8756ef8733b4185e0e5bae69dbc79a4eeaabab)
+
+Full XLM cycle rerun, `npm run proof`, credits recorded on chain
+before each publish:
+
+- Exact credits: 2001 tx [9fae3999](https://stellar.expert/explorer/testnet/tx/9fae39997a6e47583863da29784a2c09f082c939551a14427a6abf9e1451f3ad), 2002 tx [412d4ffc](https://stellar.expert/explorer/testnet/tx/412d4ffc3c362a27e6a30d15cce0a3850f44fd1d8641aa5a960603a9cb8affc2), 2003 tx [37d5a4d3](https://stellar.expert/explorer/testnet/tx/37d5a4d38d2d6edfc5db75e9cf4791271f84a9b3a3e5b81c1b1814965412f28b)
+- Duplicate fail closed, refund tx [e3a4932b](https://stellar.expert/explorer/testnet/tx/e3a4932b2ff5328115e5bd5892d93e79ffbeed5af52b52713e8c0abdfc6a6342). Unknown ID tx [ab4f074b](https://stellar.expert/explorer/testnet/tx/ab4f074bfd1be3a219c2be7a4513c4292a8d8bf618abb45ef2a4bfb3a58dd1e4)
+- Epoch 1 tx [dc194c88](https://stellar.expert/explorer/testnet/tx/dc194c889463a8de17566727739af63e5e27767e5757c521378d4b0605ed6614), 7 XLM owed to 3 accounts. Settle 2001 tx [cb52e125](https://stellar.expert/explorer/testnet/tx/cb52e125088a10c01cb52cbfbe54d2557e971c6363a767a8998a6c2131a26343), fresh deposit tx [58af6b5c](https://stellar.expert/explorer/testnet/tx/58af6b5cb1f27851a518745d1b892b12c1fbd622f6a473cedc599a6143bef50f), epoch 3 tx [b101d6be](https://stellar.expert/explorer/testnet/tx/b101d6bece4d1d6b341bb1b9dda1c407e8581a997665d43d6f8f4021f3c50f06)
+- Customer exit tx [ebe50078](https://stellar.expert/explorer/testnet/tx/ebe500786b4e54ea15ec5ba343b4ed915a599939f24348ab01641d854fc9a2df), paused exit tx [47cce6bf](https://stellar.expert/explorer/testnet/tx/47cce6bf519ef948be86cc064c50af8819d3f30f2b76c1d99a30a10992720b59) after pause tx [585ab062](https://stellar.expert/explorer/testnet/tx/585ab062fd1ac06527fe65acbf72573d9169c2c97880acf9bfd1657906127e23), omission tx [15067ab3](https://stellar.expert/explorer/testnet/tx/15067ab3d991e56926f17419cfa54b7c5d9fa518d7245fa65eb4c71a5501c684), historical claim tx [ef900c6b](https://stellar.expert/explorer/testnet/tx/ef900c6b3b15591ba0d861d666e431f1c4193adc8007ec2dfdd8f5f5369bc12c), final epoch 8 tx [82e91313](https://stellar.expert/explorer/testnet/tx/82e913134aa5482a61daaff7aae7c2e076083c88c7b40e1fd1543d9082656e12), 3 XLM owed, pooled 4.5 XLM
+- Permissionless refresh by fresh account GDHZSBHQONUBVO6U5PQ6IAC4VDXDU2TZEADTEZRMEDLXA6TJE3WHJ6Q4, refresh(5, 2002, 7) tx [93740dbd](https://stellar.expert/explorer/testnet/tx/93740dbd4e661bb3198fc60f653ce9737bff19e97d4ac4d8eb0f1043ab2c6b3f)
+- Attacks simulated rejected: inflate 7, drain 6, stale epoch 6, settle to operator 13, tampered root 14, double claim 10, historical double claim 11
+
+USDC cycle rerun: exact tx [f276e3fa](https://stellar.expert/explorer/testnet/tx/f276e3faf3ec2904cc252d5a0d2c358afb6914d64d011f46b9e60fa1af64cf48), duplicate tx [98280b21](https://stellar.expert/explorer/testnet/tx/98280b21a3e9e4b9717af1ac81847bdcbf43e33dff11ba50ee6fe46ba25044ba), record credit tx [bd0a892c](https://stellar.expert/explorer/testnet/tx/bd0a892c6d4290fff9a1a119d4b856c1f68c14794fd97e9baebf4011f2f783bc), epoch 1 tx [b287401f](https://stellar.expert/explorer/testnet/tx/b287401f1c3ff20efbf0c604d1d1a93c908bbb72a8c7f4015348a967f44a6b9e), 5 USDC owed against 10 pooled, inflate and drain rejected 7 and 6.
+
+Tests at this proof: 29 TypeScript, 5 SDK, 31 contract, 65 passed, 0 failed, TypeScript compiler clean.

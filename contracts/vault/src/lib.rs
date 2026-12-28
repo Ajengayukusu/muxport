@@ -53,6 +53,7 @@ pub enum VaultError {
     RootTransitionMismatch = 14,
     PayoutAlreadyRegistered = 15,
     UnknownEpoch = 16,
+    CreditNotBacked = 17,
 }
 
 #[contracttype]
@@ -74,6 +75,18 @@ pub enum DataKey {
     /// proven balance minus everything paid to that customer in
     /// later epochs, so no proof can ever pay twice.
     PaidAt(u64, u64),
+    /// Cumulative legitimate credit recorded for a customer.
+    /// Every proven payout is capped at credited minus paid
+    /// cumulative, so reallocating another customer balance
+    /// into a fresh root at the same total cannot resurrect a
+    /// balance that was already paid.
+    Credited(u64),
+    /// Cumulative proven payouts to a customer, all epochs.
+    PaidTotal(u64),
+    /// Credits recorded since the last publish. The next
+    /// publish total must rise by at least this much, so a
+    /// credit cannot be backed by shrinking another leaf.
+    PendingCredits,
 }
 
 /// Published proof of liabilities snapshot.
@@ -186,6 +199,18 @@ fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
     let previous: i128 = env.storage().persistent().get(&key).unwrap_or(0);
     env.storage().persistent().set(&key, &(previous + amount));
     extend_persistent(env, &key);
+    let total_key = DataKey::PaidTotal(customer_id);
+    let paid_total: i128 = env.storage().persistent().get(&total_key).unwrap_or(0);
+    env.storage().persistent().set(&total_key, &(paid_total + amount));
+    extend_persistent(env, &total_key);
+}
+
+fn credited_of(env: &Env, customer_id: u64) -> i128 {
+    env.storage().persistent().get(&DataKey::Credited(customer_id)).unwrap_or(0)
+}
+
+fn paid_total_of(env: &Env, customer_id: u64) -> i128 {
+    env.storage().persistent().get(&DataKey::PaidTotal(customer_id)).unwrap_or(0)
 }
 
 #[contractevent]
@@ -224,6 +249,14 @@ pub struct Settled {
     /// root epoch means a historical claim by a customer the
     /// newer root omitted.
     pub source_epoch: u64,
+}
+
+#[contractevent]
+pub struct CreditRecorded {
+    #[topic]
+    pub customer_id: u64,
+    pub amount: i128,
+    pub credited_total: i128,
 }
 
 #[contractevent]
@@ -504,9 +537,21 @@ impl MuxPortVault {
         // for a fresh root over the same balances. It may never fall
         // here: a lower total is only legitimate when a customer was
         // actually paid, and that path is settle.
+        let pending_credits: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingCredits)
+            .unwrap_or(0);
         if let Some(previous) = Self::liabilities(env.clone()) {
             if total < previous.total {
                 return Err(VaultError::LiabilitiesDecrease);
+            }
+            // Credits recorded since the last publish must be
+            // backed by a total increase of at least that much.
+            // Publishing them at an unchanged total would fund
+            // one customer by shrinking another leaf.
+            if total - previous.total < pending_credits {
+                return Err(VaultError::CreditNotBacked);
             }
             // Resurrection guard: the total may only rise by money
             // that actually arrived since the previous epoch
@@ -522,7 +567,12 @@ impl MuxPortVault {
             if increase > inflow {
                 return Err(VaultError::LiabilitiesExceedBalance);
             }
+        } else if total < pending_credits {
+            return Err(VaultError::CreditNotBacked);
         }
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingCredits, &0i128);
         let epoch = Self::liabilities(env.clone()).map(|l| l.epoch + 1).unwrap_or(1);
         let snapshot = Liabilities {
             root: root.clone(),
@@ -546,6 +596,62 @@ impl MuxPortVault {
         }
         .publish(&env);
         Ok(epoch)
+    }
+
+    /// Record a legitimate customer credit, attributed to that
+    /// customer, before it enters a published root. Admin only.
+    /// Bounded by pooled inflow not yet allocated since the
+    /// last epoch snapshot, so credits cannot exceed money
+    /// that actually arrived. The next publish must raise the
+    /// total by at least the pending credits. Every payout is
+    /// capped at cumulative credited minus cumulative paid,
+    /// which is what stops a same-total reallocation root from
+    /// paying an already-paid balance again.
+    pub fn record_credit(
+        env: Env,
+        customer_id: u64,
+        amount: i128,
+    ) -> Result<i128, VaultError> {
+        let admin = admin(&env)?;
+        admin.require_auth();
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let asset = asset(&env)?;
+        let held = token::TokenClient::new(&env, &asset)
+            .balance(&env.current_contract_address());
+        let snapshot_held = Self::liabilities(env.clone()).map(|l| l.held).unwrap_or(0);
+        let pending: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingCredits)
+            .unwrap_or(0);
+        if pending + amount > held - snapshot_held {
+            return Err(VaultError::CreditNotBacked);
+        }
+        let key = DataKey::Credited(customer_id);
+        let credited_total = credited_of(&env, customer_id) + amount;
+        env.storage().persistent().set(&key, &credited_total);
+        extend_persistent(&env, &key);
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingCredits, &(pending + amount));
+        extend_ttl(&env);
+        CreditRecorded { customer_id, amount, credited_total }.publish(&env);
+        Ok(credited_total)
+    }
+
+    /// Cumulative legitimate credit recorded for a customer.
+    pub fn credited(env: Env, customer_id: u64) -> i128 {
+        credited_of(&env, customer_id)
+    }
+
+    /// Cumulative proven payouts to a customer, all epochs.
+    pub fn paid_total(env: Env, customer_id: u64) -> i128 {
+        paid_total_of(&env, customer_id)
     }
 
     /// Register the payout address for a customer ID. Requires
@@ -724,6 +830,20 @@ impl MuxPortVault {
         if amount > customer_balance - already_paid {
             return Err(VaultError::ExceedsCustomerBalance);
         }
+        // Cumulative entitlement cap, independent of which root
+        // proves the balance: a fresh root reallocating another
+        // customer balance at the same total resets root_epoch,
+        // so paid_after alone would forget earlier payouts.
+        // Credited minus paid cumulative never forgets.
+        if amount > credited_of(env, customer_id) - paid_total_of(env, customer_id) {
+            return Err(VaultError::ExceedsCustomerBalance);
+        }
+        if env.storage().persistent().has(&DataKey::Credited(customer_id)) {
+            extend_persistent(env, &DataKey::Credited(customer_id));
+        }
+        if env.storage().persistent().has(&DataKey::PaidTotal(customer_id)) {
+            extend_persistent(env, &DataKey::PaidTotal(customer_id));
+        }
         extend_persistent(env, &DataKey::Epoch(source.epoch));
         let registered: Address = env
             .storage()
@@ -892,6 +1012,12 @@ impl MuxPortVault {
         }
         if customer_id != 0 && env.storage().persistent().has(&DataKey::Payout(customer_id)) {
             extend_persistent(&env, &DataKey::Payout(customer_id));
+        }
+        if customer_id != 0 && env.storage().persistent().has(&DataKey::Credited(customer_id)) {
+            extend_persistent(&env, &DataKey::Credited(customer_id));
+        }
+        if customer_id != 0 && env.storage().persistent().has(&DataKey::PaidTotal(customer_id)) {
+            extend_persistent(&env, &DataKey::PaidTotal(customer_id));
         }
         if customer_id != 0
             && paid_epoch != 0
@@ -1202,6 +1328,11 @@ mod test {
         )
     }
 
+    fn credit_tree(vault: &MuxPortVaultClient) {
+        vault.record_credit(&2001, &200_000);
+        vault.record_credit(&2002, &300_000);
+    }
+
     #[test]
     fn settle_pays_customer_and_lowers_total_atomically() {
         let f = setup();
@@ -1209,6 +1340,7 @@ mod test {
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
         assert_eq!(vault.payout_of(&2001), Some(customer.clone()));
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         let epoch = vault.settle(
             &customer,
@@ -1240,6 +1372,7 @@ mod test {
         let f = setup();
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // Wrong customer balance: leaf does not fold to the root.
         assert_eq!(
@@ -1314,6 +1447,7 @@ mod test {
             ),
             Err(Ok(VaultError::NoLiabilities))
         );
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         assert_eq!(
             vault.try_settle(
@@ -1380,6 +1514,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &100_000);
         vault.settle(
@@ -1407,6 +1542,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         let operator = Address::generate(&f.env);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // No payout registered yet: settle cannot pay anyone.
         assert_eq!(
@@ -1446,6 +1582,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // Honest recipient and proof, but the supplied fresh root
         // is not the transition root: rejected, nothing moves.
@@ -1510,6 +1647,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // No admin authorization in the claim path: the customer
         // payout signature alone exits the full proven balance.
@@ -1548,6 +1686,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // Fake balance in the proof.
         assert_eq!(
@@ -1611,6 +1750,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         vault.pause();
         assert!(vault.paused());
@@ -1661,6 +1801,7 @@ mod test {
         let second = Address::generate(&f.env);
         vault.register_payout(&2001, &first);
         vault.register_payout(&2002, &second);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         // Operator omits 2002, inflates 2001 to the same total.
         vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
@@ -1719,6 +1860,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         vault.settle(
             &customer,
@@ -1752,6 +1894,7 @@ mod test {
         let second = Address::generate(&f.env);
         vault.register_payout(&2001, &first);
         vault.register_payout(&2002, &second);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
         // 2002 exits historically in full.
@@ -1818,6 +1961,7 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         vault.claim_exit(&200_000,&2001,&200_000,&proof_2001(&f.env),&root_after_full_settle(&f.env),&2,&1);
         assert_eq!(vault.liabilities().unwrap().total, 300_000);
@@ -1830,6 +1974,7 @@ mod test {
         // Genuine new deposit arrives, then the same root is a
         // genuine re-credit backed by inflow and passes.
         StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &200_000);
+        vault.record_credit(&2001, &200_000);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         let epoch = vault.claim_exit(&200_000,&2001,&200_000,&proof_2001(&f.env),&root_after_full_settle(&f.env),&2,&3);
         assert_eq!(epoch, 4);
@@ -1843,7 +1988,12 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         vault.register_payout(&2001, &customer);
+        credit_tree(&vault);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // A real proven payout creates the PaidAt record whose
+        // TTL refresh must keep alive.
+        vault.claim_exit(&200_000, &2001, &200_000, &proof_2001(&f.env), &root_after_full_settle(&f.env), &2, &1);
+        assert_eq!(vault.paid_after_epoch(&2001, &1), 200_000);
         let max = f.env.storage().max_ttl();
         assert!(max > 200_000);
         // Advance close to the old 200k ceiling: state must live.
@@ -1852,11 +2002,66 @@ mod test {
         assert_eq!(vault.payout_of(&2001), Some(customer.clone()));
         // Anyone refreshes, no auth entries at all.
         f.env.mock_auths(&[]);
-        vault.refresh(&1, &2001, &0);
+        vault.refresh(&1, &2001, &2);
         f.env.mock_all_auths();
         // Advance far past the old ceiling, still alive after refresh.
         f.env.ledger().set_sequence_number(400_000);
         assert_eq!(vault.epoch_snapshot(&1).unwrap().total, 500_000);
         assert_eq!(vault.payout_of(&2001), Some(customer));
+        // The real PaidAt record, credited, and paid total all
+        // survived past the old ceiling after permissionless refresh.
+        assert_eq!(vault.paid_after_epoch(&2001, &1), 200_000);
+        assert_eq!(vault.credited(&2001), 200_000);
+        assert_eq!(vault.paid_total(&2001), 200_000);
+    }
+
+    #[test]
+    fn same_total_reallocation_cannot_repay_paid_customer() {
+        // Exact adversarial scenario: epoch 1 owes 2001 200k and
+        // 2002 300k, total 500k. Operator omits 2002, inflating
+        // 2001 to 500k at the same total. 2002 claims 300k
+        // historically, total falls to 200k. Operator then
+        // publishes 2001 0 and 2002 200k, total still 200k, zero
+        // inflow. root_epoch resets, so paid_after forgets the
+        // 300k, but credited minus paid cumulative does not.
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let first = Address::generate(&f.env);
+        let second = Address::generate(&f.env);
+        vault.register_payout(&2001, &first);
+        vault.register_payout(&2002, &second);
+        credit_tree(&vault);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
+        vault.claim_exit(&300_000, &2002, &300_000, &proof_2002(&f.env), &omission_root(&f.env), &1, &1);
+        assert_eq!(vault.liabilities().unwrap().total, 200_000);
+        // Reallocation root: 2001 0, 2002 200k, total 200k.
+        let realloc_root = hex32(&f.env, "91cd35ffd7807a859095566fe8bb3c93a5e0fb2aa9ceae08ee296ba626961918");
+        vault.publish_liabilities(&realloc_root, &200_000, &2);
+        let mut proof = Vec::new(&f.env);
+        proof.push_back(ProofStep {
+            sibling_hash: hex32(&f.env, "a8f6fc4ec65d384ff7664585a8da9b5e8d254d63b77071242cc913dfb1bc72a3"),
+            sibling_sum: 0,
+            sibling_is_left: true,
+        });
+        let zero_root = hex32(&f.env, "2f6cca17b5e3d725d74f2393deb9072802fb2496eae774256e7ec9a600701ddc");
+        // Second claim of the reallocated 200k is rejected: 2002
+        // was credited 300k and already paid 300k cumulative.
+        assert_eq!(
+            vault.try_claim_exit(&200_000, &2002, &200_000, &proof, &zero_root, &2, &4),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        // Recording a fresh credit without inflow is rejected.
+        assert_eq!(
+            vault.try_record_credit(&2002, &1),
+            Err(Ok(VaultError::CreditNotBacked))
+        );
+        // 2001 entitlement is intact and still exits in full
+        // against epoch 1.
+        vault.claim_exit(&200_000, &2001, &200_000, &proof_2001(&f.env), &realloc_root, &2, &1);
+        assert_eq!(vault.liabilities().unwrap().total, 0);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&second), 300_000);
+        assert_eq!(token_client.balance(&first), 200_000);
     }
 }

@@ -28,7 +28,9 @@ import {
   pauseVault,
   unpauseVault,
   publishLiabilities,
+  readCredited,
   readLiabilities,
+  recordCredit,
   settleLiabilities,
   simulatePublishLiabilities,
   simulateSettle,
@@ -208,6 +210,20 @@ export class MuxPort {
    * balance and locks withdraw at the published total.
    */
   async publishLiabilities() {
+    // Record legitimate credits on chain first, attributed per
+    // customer and bounded by inflow. Cumulative credited minus
+    // cumulative paid caps every payout, so a same-total
+    // reallocation root cannot repay a paid balance.
+    for (const account of this.engine.state.accounts) {
+      const settled = (this.engine.state.settlements ?? [])
+        .filter((x) => x.muxedId === account.muxedId)
+        .reduce((sum, x) => sum + BigInt(x.amount), 0n);
+      const target = this.engine.balanceOf(account.muxedId) + settled;
+      const onChainCredited = await readCredited(this.admin, this.config.vaultId, account.muxedId);
+      if (target > onChainCredited) {
+        await recordCredit(this.admin, this.config.vaultId, account.muxedId, target - onChainCredited);
+      }
+    }
     const tree = this.liabilitiesTree();
     const result = await publishLiabilities(
       this.admin,

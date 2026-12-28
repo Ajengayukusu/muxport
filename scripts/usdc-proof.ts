@@ -30,6 +30,7 @@ import {
   muxedContractAddress,
   payVirtualAccount,
   publishLiabilities,
+  recordCredit,
   readLiabilities,
   simulatePublishLiabilities,
   simulateWithdraw,
@@ -46,8 +47,8 @@ const out: Record<string, unknown> = {
   issuer: USDC_ASSET.issuer,
   sacId: USDC_ASSET.sacId,
   vaultId: USDC_ASSET.vaultId,
-  deployTx: "83dcb4adc935987845edb2b11f959597f2e4fd3c93173e54c3ea32d9c4e2e72d",
-  initTx: "cb8ed3c3de8ebfdcd0f6d36dac3cab98a515ddaa420e488db90477f4fd861b19",
+  deployTx: "219eb33a1dabb07c9a43e24a2f8fea0c3b607a515c31533f0056b83068c4da61",
+  initTx: "c5c1405895cdd3a48e43a81cce8756ef8733b4185e0e5bae69dbc79a4eeaabab",
 };
 
 async function horizonTx(keypair: Keypair, op: ReturnType<typeof Operation.changeTrust>) {
@@ -148,6 +149,8 @@ const tree = buildLiabilities(
     balance: engine.balanceOf(a.muxedId, "USDC").toString(),
   })),
 );
+const credit = await recordCredit(admin, USDC_ASSET.vaultId, account.muxedId, 50_000_000n);
+out.recordCreditTx = credit.hash;
 const published = await publishLiabilities(admin, USDC_ASSET.vaultId, tree.root, BigInt(tree.total), tree.count);
 const onChain = await readLiabilities(admin, USDC_ASSET.vaultId);
 const pooled = await vaultBalanceAs(admin, USDC_ASSET.vaultId);

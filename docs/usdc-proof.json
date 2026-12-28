@@ -2,31 +2,32 @@
   "asset": "USDC",
   "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   "sacId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  "vaultId": "CDC6ZQGVCRL4VCMECJDFFBMUL643DYXPPOWGACNWWQ4GXQ6GWC35O2ET",
-  "deployTx": "83dcb4adc935987845edb2b11f959597f2e4fd3c93173e54c3ea32d9c4e2e72d",
-  "initTx": "cb8ed3c3de8ebfdcd0f6d36dac3cab98a515ddaa420e488db90477f4fd861b19",
-  "payerUsdcBefore": "300000000",
+  "vaultId": "CDGVOG6LKD7NI6GC6TES6F6PPQRHY6DZNUUSMQ6LV7ZDLLQ7EAOE5KHQ",
+  "deployTx": "219eb33a1dabb07c9a43e24a2f8fea0c3b607a515c31533f0056b83068c4da61",
+  "initTx": "c5c1405895cdd3a48e43a81cce8756ef8733b4185e0e5bae69dbc79a4eeaabab",
+  "payerUsdcBefore": "200000000",
   "muxedId": "3001",
-  "wAddress": "WDC6ZQGVCRL4VCMECJDFFBMUL643DYXPPOWGACNWWQ4GXQ6GWC35OAAAAAAAAAALXFIFO",
-  "exactTx": "969bf53455e005aa21425116ab8097dc73af18f67ea48857c3010d0a8fedbe2b",
-  "duplicateTx": "287a6e5fb3bcd137fcca8fa745b78d5cae115e240dda1fa3cbfb76617f4e69c6",
+  "wAddress": "WDGVOG6LKD7NI6GC6TES6F6PPQRHY6DZNUUSMQ6LV7ZDLLQ7EAOE4AAAAAAAAAALXGEGI",
+  "exactTx": "f276e3faf3ec2904cc252d5a0d2c358afb6914d64d011f46b9e60fa1af64cf48",
+  "duplicateTx": "98280b21a3e9e4b9717af1ac81847bdcbf43e33dff11ba50ee6fe46ba25044ba",
   "reconciled": [
     {
-      "txHash": "969bf53455e005aa21425116ab8097dc73af18f67ea48857c3010d0a8fedbe2b",
+      "txHash": "f276e3faf3ec2904cc252d5a0d2c358afb6914d64d011f46b9e60fa1af64cf48",
       "outcome": "credited",
       "credited": "50000000",
       "refundQueued": "0"
     },
     {
-      "txHash": "287a6e5fb3bcd137fcca8fa745b78d5cae115e240dda1fa3cbfb76617f4e69c6",
+      "txHash": "98280b21a3e9e4b9717af1ac81847bdcbf43e33dff11ba50ee6fe46ba25044ba",
       "outcome": "duplicate",
       "credited": "0",
       "refundQueued": "50000000"
     }
   ],
   "virtualBalanceUsdc": "50000000",
+  "recordCreditTx": "bd0a892c6d4290fff9a1a119d4b856c1f68c14794fd97e9baebf4011f2f783bc",
   "liabilities": {
-    "txHash": "cdf9506f7ec428d938658eeddbb64898cb3cec42c57082f4130014b8dd49dd12",
+    "txHash": "b287401f1c3ff20efbf0c604d1d1a93c908bbb72a8c7f4015348a967f44a6b9e",
     "root": "e4efc51810a4cc70a511e3925498aa4ef459b863fd647e87805b118cff2c0aac",
     "total": "50000000",
     "count": 2,
