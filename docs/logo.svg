@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="MuxPort logo">
+  <rect width="1024" height="1024" fill="#12123A"/>
+  <!-- One vault, drawn as a bold M -->
+  <polyline points="250,690 250,300 512,545 774,300 774,690" fill="none" stroke="#FFFFFF" stroke-width="110" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Mux branch from the vault centre to many customer addresses -->
+  <path d="M512 545 V760 M300 760 H724" fill="none" stroke="#3D7BFF" stroke-width="34" stroke-linecap="round"/>
+  <circle cx="300" cy="760" r="48" fill="#FF4D8D"/>
+  <circle cx="512" cy="760" r="48" fill="#2EE6A8"/>
+  <circle cx="724" cy="760" r="48" fill="#FFC531"/>
+</svg>

@@ -14,5 +14,5 @@ cargo test --manifest-path contracts/vault/Cargo.toml
 
 Result: TypeScript compiler clean. 29 TypeScript tests pass,
 9 SDK tests pass (including a real small testnet client.pay),
-treasurer webhook selftest passed, 32 contract tests pass.
-Total 70 passed, 0 failed.
+treasurer webhook selftest passed, 33 contract tests pass.
+Total 71 passed, 0 failed.

@@ -698,3 +698,55 @@ customer 2001 W address through the payout gate.
 
 Tests at this proof: 29 TypeScript, 9 SDK, 32 contract, 70 passed,
 0 failed. Clean-clone run log: docs/CLEAN-CLONE.md.
+
+## Round 11: separate checkpoint entries, fresh vaults, 29 Dec 2026
+
+The round 10 PaidHistory Vec was still one unbounded entry per
+customer. It is gone. Each payout checkpoint is now its own small
+PaidCheckpoint(customer, index) entry with a PaidCheckpointMeta
+count, and paid_after binary-searches checkpoint indexes reading
+O(log payouts) small entries, never the whole history. New
+contract test hundreds_of_checkpoints_stay_separate_entries_and_cap
+runs 300 real proven payouts of 1,000 stroops, asserts 300
+checkpoint entries, exact paid_after values, historical double
+claim rejected error 11, and permissionless refresh_checkpoint.
+WASM size 26,358 bytes.
+
+Fresh vaults deployed with this contract and the full proof cycle
+rerun. XLM vault CA7VDLTMNFYYCPZTVHTU522K5ABYCAZEN6KD2SXLUDSMC5Z6FW27KH6N,
+deploy tx e8606873109ac0c42b2c0c7840723401e881120d9e86999dc844a0e01b65de07,
+initialize tx 4a57bf4d5751f1e0f7e90643360c94edc8e856fb7e63def33baf2a3b9be1ea99.
+Exact 604399b449f1dcf0fb395786aff6f12e601a4cbc18798374d2c85c9f17f4e408,
+duplicate 1a16eb46d0df526117f67221a2322979e8a365c8525d9b6ce1d221899c277c9a,
+refund 274f1fbdb0c5a2288fba5fbc1aec00bb5593a31ed89801c7d57d55f1ced9ed73,
+unknown 7ebca589408de594d02fcfb45b5c22c94a51f6457be65cb1baa129d5718fece9,
+epoch 1 7e82d19b861a19bd641b05d5e0f9be313951358798ba14b7de9d8d370a1cfc55,
+settle 9c3bce38419a781fa37b921e055b8feb24acf33c7158d23440354229fc47d4f9,
+customer exit 1ceacd2c5f4db1527989839a0d6647497e3a40f83452478420c05aa307bacc13,
+pause b19ac8b5661703d3e6279ffe1ba3b9154ae069f9fbc120f0e6d1063b0086f47b,
+paused exit e6ee8d2629e36c7e7d3c8c040fe29deef7a006e32319a2e051ab010509a3437e,
+omission aec18103df97f7cd4121baf08af5b65d533a563ffa13ae6b96105912c9632bc7,
+historical claim f9f2767a03415a66e5dc2c281a9c6e9d9f49f768e97314af5c5452f5e09b65d4,
+historical double claim simulated rejected error 11, final epoch 8
+e415143938e9b0744d03473a6b76530e445b1ea08a31a34f4528d75d5d3fb884,
+3 XLM owed against 3.5 XLM pooled. Fresh unrelated account
+GC2HLYOVQPITCQOFTCY6UP2L6L4V4NSDRBO2M4EDFUJ5MHFW5HUDADAT refreshed
+epoch 5 and customer 2002 tx
+8eb793a277eef17e95967afa6b54eb257b167dbf67e23b723dadc4a16219837b and
+one checkpoint entry tx
+e8f0676b41cfe5883bdee2ad39195847c648a30108bcd5d233210dad52f75b06.
+paid_checkpoint_count for 2002 reads 3 on chain. Recording a credit
+with zero new inflow simulated rejected error 17, the
+reallocation guard.
+
+USDC vault CDWXIWCJNKQLYGB2WAWVB2WF3YWOVCNXAT2WUBDZ6YSJT6OPMT3FG3CF,
+deploy tx 01a7081e1f907bc0c0153207ec33e165e324e6abf7795547db7ed2d79eede235,
+initialize tx 556f3492ceca416322cb870bd072530e87b045fbf9052f0efd2549da7cd0a459,
+exact 3a42bbaa144190a31674ace4fcb7243aaa1b88344dd778691473e4ff9a78550a,
+duplicate 39a40fa14861bf521589f28045dabf7dc95e74d86cd48ae3f7187e569ae80a4e,
+epoch 1 e311d04a576031a571225fadc6595300b47fc4e1085e96efa4d377d7876dc677,
+payout registration for 3001
+0646eb31f01f7193d5f3d045cb4e3ab2496e4e1da6967982d93efd5ce52f8714 so the
+public deposit page passes its payout gate.
+
+Tests at this proof: 29 TypeScript, 9 SDK, 33 contract, 71 passed.

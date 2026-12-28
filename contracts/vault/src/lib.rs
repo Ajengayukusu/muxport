@@ -83,12 +83,17 @@ pub enum DataKey {
     Credited(u64),
     /// Cumulative proven payouts to a customer, all epochs.
     PaidTotal(u64),
-    /// Cumulative payout checkpoints (epoch, paid total after
-    /// that epoch) for one customer, in one entry. paid_after
-    /// binary-searches this instead of reading one PaidAt entry
-    /// per epoch, so historical exit cost does not grow with
-    /// the number of epochs since the proof.
-    PaidHistory(u64),
+    /// One cumulative payout checkpoint (epoch, paid total
+    /// after that epoch) for one customer, at a sequential
+    /// index. Each checkpoint is its own small entry, never an
+    /// unbounded Vec in one entry, so no single storage value
+    /// grows with the number of payouts.
+    PaidCheckpoint(u64, u32),
+    /// Number of PaidCheckpoint entries for one customer.
+    /// paid_after binary-searches checkpoint indexes, reading
+    /// O(log payouts) small entries, never the whole history
+    /// and never one entry per epoch since the proof.
+    PaidCheckpointMeta(u64),
     /// Credits recorded since the last publish. The next
     /// publish total must rise by at least this much, so a
     /// credit cannot be backed by shrinking another leaf.
@@ -192,27 +197,37 @@ fn store_epoch(env: &Env, snapshot: &Liabilities) {
 /// This is the double-claim cap: a proof from `epoch` can only
 /// ever pay its proven balance minus this sum, no matter how
 /// many newer roots omit, shrink, or repeat the customer.
-fn paid_after(env: &Env, customer_id: u64, epoch: u64, _latest_epoch: u64) -> i128 {
-    // O(log payouts), one storage entry: checkpoints hold the
-    // cumulative paid total after each payout epoch, so paid
-    // after `epoch` is the final cumulative minus the cumulative
-    // at the last checkpoint at or before `epoch`. No per-epoch
-    // scan, however many epochs were published since the proof.
-    let key = DataKey::PaidHistory(customer_id);
-    let history: Vec<PaidCheckpoint> = match env.storage().persistent().get(&key) {
-        Some(h) => h,
-        None => return 0,
-    };
+fn checkpoint_count(env: &Env, customer_id: u64) -> u32 {
+    let key = DataKey::PaidCheckpointMeta(customer_id);
+    let count: u32 = env.storage().persistent().get(&key).unwrap_or(0);
+    if count > 0 {
+        extend_persistent(env, &key);
+    }
+    count
+}
+
+fn checkpoint_at(env: &Env, customer_id: u64, index: u32) -> PaidCheckpoint {
+    let key = DataKey::PaidCheckpoint(customer_id, index);
+    let checkpoint: PaidCheckpoint = env.storage().persistent().get(&key).unwrap();
     extend_persistent(env, &key);
-    if history.is_empty() {
+    checkpoint
+}
+
+fn paid_after(env: &Env, customer_id: u64, epoch: u64, _latest_epoch: u64) -> i128 {
+    // O(log payouts) small entries: binary search checkpoint
+    // indexes by epoch. Each checkpoint is a separate entry,
+    // so neither one unbounded Vec nor the whole history is
+    // ever loaded, however many payouts or epochs came before.
+    let count = checkpoint_count(env, customer_id);
+    if count == 0 {
         return 0;
     }
-    let total = history.get(history.len() - 1).unwrap().cumulative;
+    let total = checkpoint_at(env, customer_id, count - 1).cumulative;
     let mut lo = 0u32;
-    let mut hi = history.len();
+    let mut hi = count;
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if history.get(mid).unwrap().epoch <= epoch {
+        if checkpoint_at(env, customer_id, mid).epoch <= epoch {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -221,7 +236,7 @@ fn paid_after(env: &Env, customer_id: u64, epoch: u64, _latest_epoch: u64) -> i1
     let before = if lo == 0 {
         0
     } else {
-        history.get(lo - 1).unwrap().cumulative
+        checkpoint_at(env, customer_id, lo - 1).cumulative
     };
     total - before
 }
@@ -236,22 +251,21 @@ fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
     let new_total = paid_total + amount;
     env.storage().persistent().set(&total_key, &new_total);
     extend_persistent(env, &total_key);
-    let history_key = DataKey::PaidHistory(customer_id);
-    let mut history: Vec<PaidCheckpoint> = env
-        .storage()
-        .persistent()
-        .get(&history_key)
-        .unwrap_or_else(|| Vec::new(env));
-    let last = history.len().checked_sub(1).and_then(|i| history.get(i));
-    match last {
-        Some(cp) if cp.epoch == epoch => {
-            let i = history.len() - 1;
-            history.set(i, PaidCheckpoint { epoch, cumulative: new_total });
-        }
-        _ => history.push_back(PaidCheckpoint { epoch, cumulative: new_total }),
+    let count = checkpoint_count(env, customer_id);
+    let checkpoint = PaidCheckpoint { epoch, cumulative: new_total };
+    if count > 0 && checkpoint_at(env, customer_id, count - 1).epoch == epoch {
+        // Same epoch as the last payout: fold into that entry.
+        let key = DataKey::PaidCheckpoint(customer_id, count - 1);
+        env.storage().persistent().set(&key, &checkpoint);
+        extend_persistent(env, &key);
+    } else {
+        let key = DataKey::PaidCheckpoint(customer_id, count);
+        env.storage().persistent().set(&key, &checkpoint);
+        extend_persistent(env, &key);
+        let meta_key = DataKey::PaidCheckpointMeta(customer_id);
+        env.storage().persistent().set(&meta_key, &(count + 1));
+        extend_persistent(env, &meta_key);
     }
-    env.storage().persistent().set(&history_key, &history);
-    extend_persistent(env, &history_key);
 }
 
 fn credited_of(env: &Env, customer_id: u64) -> i128 {
@@ -1044,6 +1058,27 @@ impl MuxPortVault {
         }
     }
 
+    /// Number of payout checkpoints stored for a customer, one
+    /// small entry each. Zero means never paid a proven payout.
+    pub fn paid_checkpoint_count(env: Env, customer_id: u64) -> u32 {
+        checkpoint_count(&env, customer_id)
+    }
+
+    /// Permissionless TTL refresh for one payout checkpoint
+    /// entry, so a customer can keep every piece of their exit
+    /// state alive without the operator.
+    pub fn refresh_checkpoint(env: Env, customer_id: u64, index: u32) {
+        extend_ttl(&env);
+        let key = DataKey::PaidCheckpoint(customer_id, index);
+        if env.storage().persistent().has(&key) {
+            extend_persistent(&env, &key);
+        }
+        let meta_key = DataKey::PaidCheckpointMeta(customer_id);
+        if env.storage().persistent().has(&meta_key) {
+            extend_persistent(&env, &meta_key);
+        }
+    }
+
     /// Latest published liabilities snapshot, if any.
     pub fn liabilities(env: Env) -> Option<Liabilities> {
         env.storage().instance().get(&DataKey::Liabilities)
@@ -1068,8 +1103,13 @@ impl MuxPortVault {
         if customer_id != 0 && env.storage().persistent().has(&DataKey::PaidTotal(customer_id)) {
             extend_persistent(&env, &DataKey::PaidTotal(customer_id));
         }
-        if customer_id != 0 && env.storage().persistent().has(&DataKey::PaidHistory(customer_id)) {
-            extend_persistent(&env, &DataKey::PaidHistory(customer_id));
+        if customer_id != 0
+            && env
+                .storage()
+                .persistent()
+                .has(&DataKey::PaidCheckpointMeta(customer_id))
+        {
+            extend_persistent(&env, &DataKey::PaidCheckpointMeta(customer_id));
         }
         if customer_id != 0
             && paid_epoch != 0
@@ -2150,5 +2190,55 @@ mod test {
         );
         let token_client = token::TokenClient::new(&f.env, &f.asset);
         assert_eq!(token_client.balance(&second), 300_000);
+    }
+    #[test]
+    fn hundreds_of_checkpoints_stay_separate_entries_and_cap() {
+        // 300 real proven payouts of 1_000 each against a
+        // single-leaf tree. Every payout writes its own small
+        // PaidCheckpoint(customer, index) entry plus the meta
+        // count, never one unbounded Vec. Historical claim
+        // after all 300 binary-searches those entries and the
+        // double-claim cap still rejects.
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.record_credit(&2001, &300_000);
+        vault.publish_liabilities(&leaf_hash(&f.env, 2001, 300_000), &300_000, &1);
+        let empty_proof = Vec::new(&f.env);
+        let mut balance = 300_000i128;
+        for _ in 0..300 {
+            let epoch = vault.liabilities().unwrap().root_epoch;
+            vault.claim_exit(
+                &1_000, &2001, &balance, &empty_proof,
+                &leaf_hash(&f.env, 2001, balance - 1_000), &1, &epoch,
+            );
+            balance -= 1_000;
+        }
+        assert_eq!(balance, 0);
+        assert_eq!(vault.paid_checkpoint_count(&2001), 300);
+        assert_eq!(vault.paid_total(&2001), 300_000);
+        assert_eq!(vault.paid_after_epoch(&2001, &1), 300_000);
+        assert_eq!(vault.paid_after_epoch(&2001, &150), 151_000);
+        assert_eq!(vault.paid_after_epoch(&2001, &301), 0);
+        // Fresh inflow and a fresh root revive the total, but
+        // the historical double claim against epoch 1 still
+        // rejects on the checkpoint cap.
+        StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &1_000);
+        vault.publish_liabilities(&leaf_hash(&f.env, 2001, 1_000), &1_000, &1);
+        assert_eq!(
+            vault.try_claim_exit(
+                &1, &2001, &300_000, &empty_proof,
+                &leaf_hash(&f.env, 2001, 0), &1, &1,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        // Permissionless refresh of one checkpoint entry works
+        // with no auth entries at all.
+        f.env.mock_auths(&[]);
+        vault.refresh_checkpoint(&2001, &299);
+        f.env.mock_all_auths();
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&customer), 300_000);
     }
 }

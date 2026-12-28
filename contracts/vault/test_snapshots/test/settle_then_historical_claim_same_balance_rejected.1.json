@@ -702,7 +702,54 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "PaidHistory"
+                    "symbol": "PaidCheckpoint"
+                  },
+                  {
+                    "u64": "2001"
+                  },
+                  {
+                    "u32": 0
+                  }
+                ]
+              },
+              "durability": "persistent",
+              "val": {
+                "map": [
+                  {
+                    "key": {
+                      "symbol": "cumulative"
+                    },
+                    "val": {
+                      "i128": "200000"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "epoch"
+                    },
+                    "val": {
+                      "u64": "2"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 6311999
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M",
+              "key": {
+                "vec": [
+                  {
+                    "symbol": "PaidCheckpointMeta"
                   },
                   {
                     "u64": "2001"
@@ -711,28 +758,7 @@
               },
               "durability": "persistent",
               "val": {
-                "vec": [
-                  {
-                    "map": [
-                      {
-                        "key": {
-                          "symbol": "cumulative"
-                        },
-                        "val": {
-                          "i128": "200000"
-                        }
-                      },
-                      {
-                        "key": {
-                          "symbol": "epoch"
-                        },
-                        "val": {
-                          "u64": "2"
-                        }
-                      }
-                    ]
-                  }
-                ]
+                "u32": 1
               }
             }
           },
