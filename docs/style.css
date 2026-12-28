@@ -24,7 +24,7 @@ a:hover{color:#fff;border-bottom-color:#fff}
 /* Masthead */
 .masthead{min-height:100svh;display:flex;flex-direction:column;
   padding:2rem clamp(1.2rem,5vw,4.5rem) 3.5rem;
-  background:radial-gradient(900px 520px at 88% 0%,rgba(46,230,168,.075),transparent 62%),var(--bg)}
+  background:var(--bg)}
 .brand{display:flex;align-items:center;gap:1rem}
 .mark{width:46px;height:46px;border-radius:12px}
 .brand h1{margin:0;font-size:1rem;font-weight:800;letter-spacing:.24em;text-transform:uppercase}
@@ -154,7 +154,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
 #status{min-height:1.5em;font-weight:800;color:var(--accent);line-height:1.5}
 .eclipse-ring{width:104px;height:104px;margin:.5rem auto 1.6rem;border-radius:50%;
   border:1px solid rgba(46,230,168,.65);
-  background:radial-gradient(circle at 68% 50%,var(--bg) 0 58%,transparent 59%),var(--panel-2);
+  background:var(--panel-2);
   box-shadow:inset -20px 0 30px rgba(46,230,168,.16);
   animation:breathe 5s ease-in-out infinite alternate}
 @keyframes breathe{to{transform:scale(1.04)}}
