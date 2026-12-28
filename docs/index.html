@@ -9,6 +9,7 @@
 </head>
 <body>
 <header class="masthead">
+  <canvas id="globe" aria-hidden="true"></canvas>
   <div class="brand">
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="10" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M3 24h42M15 10v28M33 10v28" stroke="currentColor" stroke-width="3"/></svg>
     <div>
@@ -35,7 +36,7 @@
   <section class="columns">
     <div class="controls">
       <div class="page" data-page="overview">
-        <p class="lede">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block.</p>
+        <p class="lede kinetic">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block.</p>
         <ol class="steps">
           <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
           <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
@@ -88,6 +89,7 @@
       </div>
 
       <div class="page" data-page="exit" hidden>
+        <div class="eclipse-ring" aria-hidden="true"></div>
         <h2>Customer exits alone</h2>
         <p class="hint">Simulated against the contract, nothing sent. The customer signs with their registered payout address and the contract pays that address. No operator signature, and pause does not block this path. Every published epoch root stays on chain, so a customer a newer root omitted can still claim against the older epoch that included them, capped by payouts already recorded since then. The real claim, paused claim, and historical claim are on the Proof page.</p>
         <button id="claim-exit">Customer claims exit, no operator</button>
@@ -153,5 +155,6 @@
   </footer>
 </main>
 <script src="pages.js"></script>
+<script src="design.js"></script>
 </body>
 </html>

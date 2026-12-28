@@ -232,3 +232,77 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 560px) {
   .footer-groups { grid-template-columns: 1fr; gap: 1.4rem; }
 }
+
+/* Design intake 29 Dec 2026, filtered X patterns, original only.
+   5-stop palette discipline on our signal-flag colours:
+   highlight, accent, midtone, surface, base. Spring motion tokens. */
+:root {
+  --stop-highlight: #ffe45e;
+  --stop-accent: #ff3d9a;
+  --stop-midtone: #7b2ff7;
+  --stop-surface: #2438ff;
+  --stop-base: #141433;
+  --spring-follow: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-settle: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --spring-soft: cubic-bezier(0.25, 0.9, 0.3, 1);
+  --spring-pop: cubic-bezier(0.34, 1.8, 0.64, 1);
+  --spring-fade: cubic-bezier(0.4, 0, 0.2, 1);
+}
+.masthead { position: relative; overflow: hidden; isolation: isolate; }
+#globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.masthead .brand, .masthead-meta { position: relative; z-index: 1; }
+.masthead h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500; letter-spacing: -0.01em;
+}
+.tagline { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 500; }
+/* Dark chat bar pattern: solid ink bar, no glass. */
+.masthead-meta {
+  background: #0b0b24; border: 1.5px solid rgba(255,255,255,0.35);
+  border-radius: 999px; padding: 0.7rem 1.2rem;
+  box-shadow: 0 18px 44px rgba(11, 11, 36, 0.45);
+}
+/* Kinetic signature headline. */
+.lede.kinetic { font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 1.85rem; }
+.lede .kw { display: inline-block; animation: kw-rise 0.7s var(--spring-settle) both; }
+@keyframes kw-rise {
+  from { opacity: 0; transform: translateY(0.55em) rotate(1.5deg); }
+  to { opacity: 1; transform: none; }
+}
+/* Living grid tiles: gentle staggered float, tilt on hover. */
+.steps li {
+  transition: transform 0.35s var(--spring-settle), box-shadow 0.35s var(--spring-soft);
+  animation: tile-float 7s ease-in-out infinite alternate;
+}
+.steps li:nth-child(2) { animation-delay: -1.2s; }
+.steps li:nth-child(3) { animation-delay: -2.4s; }
+.steps li:nth-child(4) { animation-delay: -3.6s; }
+.steps li:nth-child(5) { animation-delay: -4.8s; }
+.steps li:nth-child(6) { animation-delay: -6s; }
+@keyframes tile-float { from { translate: 0 0; } to { translate: 0 -5px; } }
+.steps li:hover { transform: translate(-2px, -2px) rotate(-0.4deg); box-shadow: 8px 8px 0 var(--ink); }
+/* Eclipse ring accent on the exit page. */
+.eclipse-ring {
+  width: 92px; height: 92px; margin: 0.4rem auto 1rem; border-radius: 50%;
+  background: radial-gradient(circle at 68% 50%, #1b1b45 0 58%, transparent 59%), var(--stop-base);
+  box-shadow: 0 0 0 3px var(--mint), 0 0 42px rgba(25, 217, 154, 0.55), inset -18px 0 28px rgba(55, 200, 255, 0.5);
+  animation: eclipse-breathe 5s ease-in-out infinite alternate;
+}
+@keyframes eclipse-breathe { from { transform: scale(1); } to { transform: scale(1.05); } }
+/* Microinteraction feedback: spring press on every button. */
+button { transition: transform 0.18s var(--spring-pop), box-shadow 0.18s var(--spring-soft), background-color 0.16s var(--spring-fade); }
+button:active:not(:disabled) { transform: translate(3px, 3px) scale(0.985); }
+.menu button[aria-selected="true"] { transition: transform 0.3s var(--spring-settle), box-shadow 0.3s var(--spring-soft); }
+/* Sky hero strip on overview next-row primary. */
+.next-row .primary {
+  background: linear-gradient(115deg, var(--stop-surface), var(--stop-midtone) 55%, var(--stop-accent));
+}
+@media (prefers-reduced-motion: reduce) {
+  .lede .kw, .steps li, .eclipse-ring { animation: none; }
+  .steps li, button { transition: none; }
+}
+@media (max-width: 560px) {
+  .lede.kinetic { font-size: 1.45rem; }
+  .masthead-meta { border-radius: 18px; }
+  .eclipse-ring { width: 72px; height: 72px; }
+}
