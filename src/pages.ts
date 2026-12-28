@@ -23,8 +23,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const VAULT = "CBGZPKTEGJMMZ2BEVL7VBH36BRJXC7AM3F5CEFEPKGJGB265ECD56YKH";
-const USDC_VAULT = "CA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVS25A";
+const VAULT = "CCUSB254O5QA2LBAP5NVRPIMTRAK3AE5BBC2KCHXE7FYHA2RZ4MQZGKB";
+const USDC_VAULT = "CDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXRAPX";
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 // Operator admin public key. Simulations need no secret and no
 // signature, so the judge browser can ask the contract itself
@@ -90,6 +90,7 @@ function updateButtons() {
   ($("attack-settle-self") as HTMLButtonElement).disabled = false;
   ($("claim-exit") as HTMLButtonElement).disabled = false;
   ($("claim-fake") as HTMLButtonElement).disabled = false;
+  ($("claim-historical") as HTMLButtonElement).disabled = false;
   ($("verify-usdc") as HTMLButtonElement).disabled = false;
 }
 
@@ -658,6 +659,7 @@ async function claimSimulation(fake: boolean) {
       xdr.ScVal.scvVec(proof),
       nativeToScVal(hexToBytes(remaining.root), { type: "bytes" }),
       nativeToScVal(Number(published.count), { type: "u32" }),
+      nativeToScVal(BigInt(String((published as { root_epoch?: bigint }).root_epoch ?? published.epoch)), { type: "u64" }),
     ],
     VAULT,
     payer?.publicKey() ?? ADMIN_PUBLIC,
@@ -671,11 +673,59 @@ $("claim-exit").onclick = () =>
     addRow(
       sim.ok ? "exit" : "check",
       sim.ok ? "credited" : "duplicate",
-      `Enforceable exit, simulated against the contract, nothing sent: account 2002 claims 0.1 XLM of its proven ${xlm(BigInt(leaf.balance))} balance from epoch ${published.epoch}. The contract verifies the inclusion proof and root transition and pays the registered payout address. No operator signature is part of claim_exit. Simulation accepted: ${sim.ok}. The real claim transaction, signed only by the customer payout address, is linked here.`,
+      `Enforceable exit, simulated against the contract, nothing sent: account 2002 claims 0.1 XLM of its proven ${xlm(BigInt(leaf.balance))} balance from epoch ${published.epoch}. The contract verifies the inclusion proof and root transition and pays the registered payout address. No operator signature is part of claim_exit, and pause cannot block it: the real paused claim is in the proof log. Simulation accepted: ${sim.ok}. The real claim transaction, signed only by the customer payout address, is linked here.`,
       proofDoc.claimExitTx,
     );
     setStatus(
       `Customer exit simulation accepted. The operator is not in this path. Real claim already on chain, linked in the manifest.`,
+    );
+  });
+
+$("claim-historical").onclick = () =>
+  busy("Omitted customer claiming an older epoch.", async () => {
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint; held: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const proofDoc = await (await fetch("liabilities-proof.json")).json();
+    const proof = (proofDoc.historicalProof as ProofStep[]).map((step) =>
+      xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_hash"),
+          val: xdr.ScVal.scvBytes(hexToBytes(step.siblingHash)),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_is_left"),
+          val: xdr.ScVal.scvBool(step.side === "left"),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_sum"),
+          val: nativeToScVal(BigInt(step.siblingSum), { type: "i128" }),
+        }),
+      ]),
+    );
+    const sim = await simulateCall(
+      "claim_exit",
+      [
+        nativeToScVal(1_000_000n, { type: "i128" }),
+        nativeToScVal(2002n, { type: "u64" }),
+        nativeToScVal(BigInt(proofDoc.historicalBalance), { type: "i128" }),
+        xdr.ScVal.scvVec(proof),
+        nativeToScVal(published.root, { type: "bytes" }),
+        nativeToScVal(Number(published.count), { type: "u32" }),
+        nativeToScVal(BigInt(proofDoc.historicalEpoch), { type: "u64" }),
+      ],
+      VAULT,
+      payer?.publicKey() ?? ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "exit" : "check",
+      sim.ok ? "credited" : "duplicate",
+      `Historical exit, simulated against the contract, nothing sent: account 2002 was omitted from a later root, so it claims 0.1 XLM against epoch ${proofDoc.historicalEpoch}, where its proven balance was ${xlm(BigInt(proofDoc.historicalBalance))}. Every published root stays on chain and the claim is capped by payouts already recorded since that epoch, so the same balance cannot pay twice. Simulation accepted: ${sim.ok}. The real historical claim transaction is linked here.`,
+      proofDoc.historicalClaimExitTx,
+    );
+    setStatus(
+      `Historical exit simulation accepted. Omission from a newer root does not kill the exit. Real historical claim already on chain, linked in the manifest.`,
     );
   });
 
@@ -720,3 +770,28 @@ $("verify-usdc").onclick = () =>
 
 $("vault-id").textContent = `vault ${short(VAULT)}`;
 updateButtons();
+
+
+// Menu pages: one focus per page, manifest stays beside the
+// controls so every action result is visible where it happens.
+const pageNames = ["overview", "live", "attack", "exit", "proof"];
+function showPage(name: string) {
+  if (!pageNames.includes(name)) name = "overview";
+  document.querySelectorAll<HTMLElement>("[data-page]").forEach((el) => {
+    const active = el.dataset.page === name;
+    el.hidden = !active;
+    el.classList.remove("enter");
+    if (active) void el.offsetWidth, el.classList.add("enter");
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((el) => {
+    el.setAttribute("aria-selected", String(el.dataset.nav === name));
+  });
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+}
+document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((el) => {
+  el.onclick = () => showPage(el.dataset.nav!);
+});
+document.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((el) => {
+  el.onclick = () => showPage(el.dataset.goto!);
+});
+showPage(location.hash.replace("#", "") || "overview");

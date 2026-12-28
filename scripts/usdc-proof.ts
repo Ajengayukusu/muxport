@@ -8,13 +8,17 @@
 
 import { writeFileSync } from "node:fs";
 import {
+  Address,
   Asset,
   BASE_FEE,
+  Contract,
   Horizon,
   Keypair,
   Networks,
   Operation,
   TransactionBuilder,
+  rpc,
+  scValToNative,
 } from "@stellar/stellar-sdk";
 import { loadConfig } from "../src/config.js";
 import { USDC_ASSET } from "../src/assets.js";
@@ -42,8 +46,8 @@ const out: Record<string, unknown> = {
   issuer: USDC_ASSET.issuer,
   sacId: USDC_ASSET.sacId,
   vaultId: USDC_ASSET.vaultId,
-  deployTx: "68be530633586931552cf41d0ce928556cc1be28d5f016321bafe3e9202fff80",
-  initTx: "65e7d915e907ff01216203059ee5b971a58526920e7873a6f5659229dbb2e902",
+  deployTx: "ad576473bbc13d1d4744641861608323375a8ef8096083ebe886aa77b7ea23ce",
+  initTx: "83126e98f73862a62464782982aa4c2e08e032d8881bdb3d13e7209882611ae4",
 };
 
 async function horizonTx(keypair: Keypair, op: ReturnType<typeof Operation.changeTrust>) {
@@ -60,28 +64,50 @@ async function horizonTx(keypair: Keypair, op: ReturnType<typeof Operation.chang
 }
 
 // 1. Trustline for the payer, then buy 20 USDC on the SDEX.
-const payerAccount = await horizon.loadAccount(payer.publicKey());
-const hasTrustline = payerAccount.balances.some(
-  (b) => b.asset_type !== "native" && "asset_code" in b && b.asset_code === "USDC",
-);
-if (!hasTrustline) {
-  const trust = await horizonTx(payer, Operation.changeTrust({ asset: usdc }));
-  out.trustlineTx = trust.hash;
-  console.log("trustline", trust.hash);
+// Skip the buy when the payer already holds enough USDC, read
+// through the SAC on RPC so a Horizon outage cannot block proof.
+async function sacBalance(owner: string): Promise<bigint> {
+  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const account = await server.getAccount(payer.publicKey());
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(new Contract(USDC_ASSET.sacId).call("balance", new Address(owner).toScVal()))
+    .setTimeout(60)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) return 0n;
+  return BigInt(scValToNative(sim.result!.retval).toString());
 }
-const buy = await horizonTx(
-  payer,
-  Operation.pathPaymentStrictReceive({
-    sendAsset: Asset.native(),
-    sendMax: "50",
-    destination: payer.publicKey(),
-    destAsset: usdc,
-    destAmount: "20",
-    path: [],
-  }),
-);
-out.buyUsdcTx = buy.hash;
-console.log("bought 20 USDC", buy.hash);
+const payerUsdc = await sacBalance(payer.publicKey());
+out.payerUsdcBefore = payerUsdc.toString();
+if (payerUsdc < 200_000_000n) {
+  const payerAccount = await horizon.loadAccount(payer.publicKey());
+  const hasTrustline = payerAccount.balances.some(
+    (b) => b.asset_type !== "native" && "asset_code" in b && b.asset_code === "USDC",
+  );
+  if (!hasTrustline) {
+    const trust = await horizonTx(payer, Operation.changeTrust({ asset: usdc }));
+    out.trustlineTx = trust.hash;
+    console.log("trustline", trust.hash);
+  }
+  const buy = await horizonTx(
+    payer,
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(),
+      sendMax: "50",
+      destination: payer.publicKey(),
+      destAsset: usdc,
+      destAmount: "20",
+      path: [],
+    }),
+  );
+  out.buyUsdcTx = buy.hash;
+  console.log("bought 20 USDC", buy.hash);
+} else {
+  console.log("payer already holds", payerUsdc.toString(), "USDC stroops, buy skipped");
+}
 
 // 2. Exact 5 USDC to virtual account 3001 on the USDC vault.
 const startLedger = (await latestLedger()) - 5;

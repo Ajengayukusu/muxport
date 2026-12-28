@@ -13,9 +13,10 @@ guess.
    the source of truth, and the shipped verifier recomputes the
    ledger from public RPC events alone.
 3. Customers trust the operator to credit honestly and to publish
-   epochs that include them. Once a balance is inside a published
+   epochs that include them. Once a balance is inside any published
    epoch, the customer can exit directly from the contract without
-   the operator. MuxPort makes cheating detectable, bounds it on
+   the operator, even if a newer root omits them and even while
+   the vault is paused. MuxPort makes cheating detectable, bounds it on
    chain, and removes the operator from the exit path. It does not
    remove the operator from crediting and publishing.
 
@@ -32,12 +33,12 @@ guess.
 | Operator talks the lock down, then drains | Publishing a total below the previous epoch is rejected with error 8, verified by simulation against the live vault and clickable in the demo. The total only falls through a proven payout, settle or claim_exit, which verifies the customer Merkle inclusion proof against the published root inside the contract, rejects bad proofs error 10, amounts above the proven customer balance error 11, unregistered payout error 12, wrong recipient error 13, and a tampered fresh root error 14, keeps the account count fixed, pays only the registered payout address atomically, and emits a Settled event carrying the customer ID and recipient. | Prevented |
 | Operator settles money no customer is owed | Settle requires a valid inclusion proof for the named customer ID and proven balance against the previous root, verified on chain with the exact leaf and node preimages from src/liabilities.ts, and the amount cannot exceed that proven balance. Contract tests use real tree vectors from the TypeScript tree. | Prevented |
 | Operator settles a proven balance to their own address | Payout addresses are registered on chain with both signatures: admin who issued the customer ID, and the payout address proving customer control. Settle and claim_exit pay only the registered address, wrong recipient rejected error 13, verified live in simulation and clickable in the demo. Changing payout needs the old payout signature and the new payout signature, the admin cannot redirect it. The fresh root is recomputed by the contract from the proof path with the reduced leaf, tampered root rejected error 14. | Prevented |
-| Operator refuses payout or disappears | claim_exit: the customer proves their balance in the published root, signs with the registered payout address, and the contract pays them directly and lowers the total with a verified root transition. No admin authorization in the path. Verified live: account 2002 claimed 1 XLM in tx 375431dcb0696c3c6a381a39a62077f73ef3943e924badd87bb150ba53f81147, epoch 4 total 4 to 3 XLM. Double claim with the old proof rejected error 10 because the root moved. Bound: claims cover published epochs only, a customer omitted from the root cannot claim against it. | Prevented for published epochs, omission detected |
+| Operator refuses payout, disappears, pauses, or omits the customer | claim_exit against any published epoch: the customer proves their balance in that epoch root, signs with the registered payout address, and the contract pays them directly. No admin authorization in the path, and pause blocks operator operations only, never claim_exit. Every epoch root is stored on chain, and the claim is capped at the proven balance minus payouts already recorded in later epochs, settle included, so omission from a newer root cannot kill the exit and the same balance cannot pay twice. Verified live: normal claim tx 73b14118cdb4576cb598d708c5b93924a947efe03a3c21dad987765a64a99710, paused claim tx 64f75489c702e6b833785b409f5103cdd62a679d452575fc2b9df7ffd0f4f9c6 after pause tx b3b1161d273989d236b43d9fca3416f932acf95e4e65ebc43372acceb29b55f0, omission root tx 40ec2540177a9be6ce993dd857dfc99f3d8cf976f6ee2c550cb771bce94170a6 then historical claim against epoch 5 tx 8fdc5113a113d2b74a2ca7cbb5f28bb8bcd719b6154ca79070030f64b64b0910, repeat historical claim simulated rejected error 11. Bound: a balance that never entered any published epoch cannot claim, and a historical claim still needs pooled funds and accounting total to cover it. | Prevented for balances in any published epoch |
 | Attacker claims a fresh vault at deploy | initialize requires the admin authorization. A contract test initializes without auth and fails. | Prevented |
 | Operator inflates liabilities to fake solvency | The contract rejects a published total above the pooled balance, error 7, also clickable in the demo. | Prevented |
-| Operator omits a customer from the liabilities root | The omitted customer inclusion proof fails against the on-chain root, and root history stays on chain. The demo hide attack shows the proof failing. | Detected, not prevented |
+| Operator omits a customer from the liabilities root | The omitted customer inclusion proof fails against the new root, which detects the omission, and the customer can still claim against an older published epoch that included them, capped by payouts already recorded since that epoch. Omission no longer traps the money. | Detected, and exit preserved |
 | Operator publishes a stale root, then drains the difference | The total cannot fall without a proof-bound settle payout, and withdraw only takes epoch-time surplus, so deposits landing after an epoch are locked, not surplus. Epochs should still be frequent so customers enter a root quickly and refunds of post-epoch unmatched deposits can leave. Root history makes the sequence auditable. | Prevented against the stale total |
-| Admin key compromise | The attacker can withdraw the surplus and publish false roots. Customer funds below the last honest published total stay locked by the solvency rule, a false low root cannot be published at all, and settle is capped by proven balances, and settle can only pay registered payout addresses, but the attacker can still omit customers from new roots and pause the vault, which also blocks claim_exit until unpaused. Key custody is the operator responsibility: hardware key, multisig admin, and frequent epochs are the production answer, none of which this testnet build claims. | Not prevented |
+| Admin key compromise | The attacker can withdraw the surplus and publish false roots. Customer funds below the last honest published total stay locked by the solvency rule, a false low root cannot be published at all, and settle is capped by proven balances, and settle can only pay registered payout addresses, but the attacker can still omit customers from new roots and pause operator operations. Pause cannot block claim_exit, and omitted customers can claim against older epochs, so the exit path survives a compromised admin as long as pooled funds cover it. Key custody is the operator responsibility: hardware key, multisig admin, and frequent epochs are the production answer, none of which this testnet build claims. | Not prevented |
 | Receipt forgery | Receipts are Ed25519 signed over tx hash, muxed ID, and amount. Tampered amount, tampered hash, and swapped signer key all fail verification in tests. | Prevented |
 | Sibling sum privacy leak | Inclusion proofs reveal aggregate sums of neighbouring subtrees. In a tiny tree that can narrow down a neighbour balance. | Known limit |
 | RPC lies or lags | The verifier reads events from the public RPC. A lying RPC can hide deposits from one reader, it cannot forge the event stream for every reader, and tx hashes are checkable on any explorer. | Detected by cross-check |
@@ -52,14 +53,14 @@ balance snapshot, settle a proof-bound customer payout to the
 registered address while lowering the total atomically, claim_exit
 for customer exit without the operator, and read liabilities and
 payouts back.
-Twenty-four Rust tests cover double initialize, initialize without
+Twenty-eight Rust tests cover double initialize, initialize without
 auth, overdraw, zero and negative withdraw, paused withdraw,
 unauthorized withdraw and publish, uninitialized calls, inflated
 liabilities, publish cannot lower the total, settle with a real
 Merkle proof pays and lowers atomically, settle with a bad proof
 or above the proven balance rejected, settle above the total
 rejected, fresh deposit after an epoch locked until the next
-epoch, settle does not unlock a fresh deposit, settle to unregistered or wrong recipient rejected, tampered transition root rejected, payout registry auth rules, customer claims exit without operator, fake or unsigned claim rejected, and withdraw below
+epoch, settle does not unlock a fresh deposit, settle to unregistered or wrong recipient rejected, tampered transition root rejected, payout registry auth rules, customer claims exit without operator, pause blocks operator operations but never customer exit, omitted customer claims a historical epoch, settle then historical claim rejected, historical claim then settle cannot double pay, fake or unsigned claim rejected, and withdraw below
 liabilities while epoch surplus withdraw works.
 
 ## Engine invariants under test

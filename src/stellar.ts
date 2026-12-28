@@ -230,6 +230,11 @@ export interface OnChainLiabilities {
    * take surplus that existed then, so fresh deposits after the
    * epoch stay locked until the next epoch. */
   held: string;
+  /** Sum proven by the root. Equals total at publish; a
+   * historical claim lowers total while the root stays. */
+  rootTotal: string;
+  /** Epoch that published this root. */
+  rootEpoch: number;
 }
 
 export interface ContractProofStep {
@@ -403,8 +408,11 @@ export async function readPayout(
 /**
  * Customer exit without the operator: the customer signs with
  * the registered payout address, the contract verifies the
- * inclusion proof and the root transition, pays the registered
- * address, and lowers the total atomically. No admin signature.
+ * inclusion proof against the named published epoch, pays the
+ * registered address, and lowers the total atomically. Pause
+ * does not block this path, and an older epoch still pays a
+ * customer a newer root omitted, capped by payouts already
+ * recorded since that epoch. No admin signature.
  */
 export async function claimExit(
   payout: Keypair,
@@ -415,6 +423,7 @@ export async function claimExit(
   proof: ContractProofStep[],
   rootHex: string,
   count: number,
+  epoch: number,
 ): Promise<{ hash: string; ledger: number }> {
   return invokeContract(payout, vaultContractId, "claim_exit", [
     nativeToScVal(amountStroops, { type: "i128" }),
@@ -423,7 +432,17 @@ export async function claimExit(
     proofToScVal(proof),
     nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
     nativeToScVal(count, { type: "u32" }),
+    nativeToScVal(BigInt(epoch), { type: "u64" }),
   ]);
+}
+
+/** Pause operator operations. Customer claim_exit stays open. */
+export async function pauseVault(admin: Keypair, vaultContractId: string) {
+  return invokeContract(admin, vaultContractId, "pause", []);
+}
+
+export async function unpauseVault(admin: Keypair, vaultContractId: string) {
+  return invokeContract(admin, vaultContractId, "unpause", []);
 }
 
 /** Simulate a claim_exit without sending it, for the attack panel. */
@@ -436,6 +455,7 @@ export async function simulateClaimExit(
   proof: ContractProofStep[],
   rootHex: string,
   count: number,
+  epoch: number,
 ): Promise<{ rejected: boolean; error?: string }> {
   const sim = await simulateContract(reader, vaultContractId, "claim_exit", [
     nativeToScVal(amountStroops, { type: "i128" }),
@@ -444,6 +464,7 @@ export async function simulateClaimExit(
     proofToScVal(proof),
     nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
     nativeToScVal(count, { type: "u32" }),
+    nativeToScVal(BigInt(epoch), { type: "u64" }),
   ]);
   return { rejected: !sim.ok, error: sim.error };
 }
@@ -462,6 +483,8 @@ export async function readLiabilities(
     count: number;
     epoch: bigint;
     held: bigint;
+    root_total: bigint;
+    root_epoch: bigint;
   };
   return {
     root: Buffer.from(raw.root).toString("hex"),
@@ -469,6 +492,8 @@ export async function readLiabilities(
     count: Number(raw.count),
     epoch: Number(raw.epoch),
     held: raw.held.toString(),
+    rootTotal: raw.root_total.toString(),
+    rootEpoch: Number(raw.root_epoch),
   };
 }
 

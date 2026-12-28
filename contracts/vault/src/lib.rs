@@ -20,10 +20,13 @@
 //! sum root of every virtual balance, the total owed to customers,
 //! and the account count. The contract rejects a published total
 //! above the pooled balance, and withdraw cannot push the pooled
-//! balance below the published total. Hiding a customer from the
-//! tree is still possible for a cheating operator, but that
-//! customer inclusion proof then fails against the on-chain root,
-//! so the cheat is detectable by the victim instead of invisible.
+//! balance below the published total. Every published epoch root
+//! is kept on chain, and a customer can claim against any of
+//! them, so an operator who omits a customer from a newer root
+//! cannot kill that customer exit: the older proof still pays,
+//! capped by what that customer has already been paid since
+//! that epoch. Pause blocks operator operations only, never
+//! customer exit.
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Bytes,
@@ -49,6 +52,7 @@ pub enum VaultError {
     PayoutMismatch = 13,
     RootTransitionMismatch = 14,
     PayoutAlreadyRegistered = 15,
+    UnknownEpoch = 16,
 }
 
 #[contracttype]
@@ -61,6 +65,15 @@ pub enum DataKey {
     /// Registered payout address per customer ID. Settle may only
     /// pay this address.
     Payout(u64),
+    /// Every published liabilities epoch, kept forever so a
+    /// customer omitted from a newer root can still claim
+    /// against the epoch that included them.
+    Epoch(u64),
+    /// Proven payout recorded against the epoch it created, per
+    /// customer. A claim against an older epoch is capped at the
+    /// proven balance minus everything paid to that customer in
+    /// later epochs, so no proof can ever pay twice.
+    PaidAt(u64, u64),
 }
 
 /// Published proof of liabilities snapshot.
@@ -82,6 +95,17 @@ pub struct Liabilities {
     /// next epoch accounts for it. Without this, fresh customer
     /// money would look like surplus against a stale total.
     pub held: i128,
+    /// Sum proven by this root. Equals total at publish time. A
+    /// historical claim lowers the accounting total while the
+    /// latest root stays untouched, so the two can differ until
+    /// the next publish; inclusion proofs always verify against
+    /// root_total, solvency always against total.
+    pub root_total: i128,
+    /// Epoch at which this root was published. A historical
+    /// claim creates a new accounting epoch that inherits the
+    /// previous root and its root_epoch, so payments recorded
+    /// after root_epoch cap every later claim on that root.
+    pub root_epoch: u64,
 }
 
 /// One Merkle sum proof step, matching the off-chain tree in
@@ -124,6 +148,38 @@ fn is_paused(env: &Env) -> bool {
         .unwrap_or(false)
 }
 
+fn store_epoch(env: &Env, snapshot: &Liabilities) {
+    let key = DataKey::Epoch(snapshot.epoch);
+    env.storage().persistent().set(&key, snapshot);
+    env.storage().persistent().extend_ttl(&key, 50_000, 200_000);
+}
+
+/// Everything paid to this customer in epochs after `epoch`.
+/// This is the double-claim cap: a proof from `epoch` can only
+/// ever pay its proven balance minus this sum, no matter how
+/// many newer roots omit, shrink, or repeat the customer.
+fn paid_after(env: &Env, customer_id: u64, epoch: u64, latest_epoch: u64) -> i128 {
+    let mut paid = 0i128;
+    let mut e = epoch + 1;
+    while e <= latest_epoch {
+        let amount: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::PaidAt(customer_id, e))
+            .unwrap_or(0);
+        paid += amount;
+        e += 1;
+    }
+    paid
+}
+
+fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
+    let key = DataKey::PaidAt(customer_id, epoch);
+    let previous: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+    env.storage().persistent().set(&key, &(previous + amount));
+    env.storage().persistent().extend_ttl(&key, 50_000, 200_000);
+}
+
 #[contractevent]
 pub struct Init {
     #[topic]
@@ -156,6 +212,10 @@ pub struct Settled {
     pub amount: i128,
     pub epoch: u64,
     pub total: i128,
+    /// Epoch whose root proved this payout. Below the latest
+    /// root epoch means a historical claim by a customer the
+    /// newer root omitted.
+    pub source_epoch: u64,
 }
 
 #[contractevent]
@@ -420,6 +480,9 @@ impl MuxPortVault {
     ) -> Result<u64, VaultError> {
         let admin = admin(&env)?;
         admin.require_auth();
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
         if total < 0 {
             return Err(VaultError::InvalidAmount);
         }
@@ -445,10 +508,13 @@ impl MuxPortVault {
             count,
             epoch,
             held,
+            root_total: total,
+            root_epoch: epoch,
         };
         env.storage()
             .instance()
             .set(&DataKey::Liabilities, &snapshot);
+        store_epoch(&env, &snapshot);
         extend_ttl(&env);
         LiabilitiesPublished {
             epoch,
@@ -584,6 +650,7 @@ impl MuxPortVault {
             &proof,
             root,
             count,
+            0,
         )
     }
 
@@ -600,12 +667,26 @@ impl MuxPortVault {
         proof: &Vec<ProofStep>,
         root: BytesN<32>,
         count: u32,
+        source_epoch: u64,
     ) -> Result<u64, VaultError> {
-        let previous = Self::liabilities(env.clone()).ok_or(VaultError::NoLiabilities)?;
-        if amount > previous.total {
+        let latest = Self::liabilities(env.clone()).ok_or(VaultError::NoLiabilities)?;
+        // source_epoch 0 means the latest published root (settle,
+        // and claim_exit against the current epoch). Any other
+        // value is a historical epoch the customer proves
+        // against, used when a newer root omitted them.
+        let historical = source_epoch != 0 && source_epoch != latest.root_epoch;
+        let source = if historical {
+            env.storage()
+                .persistent()
+                .get::<DataKey, Liabilities>(&DataKey::Epoch(source_epoch))
+                .ok_or(VaultError::UnknownEpoch)?
+        } else {
+            latest.clone()
+        };
+        if amount > latest.total {
             return Err(VaultError::LiabilitiesDecrease);
         }
-        if count != previous.count {
+        if !historical && count != latest.count {
             return Err(VaultError::InvalidProof);
         }
         if !verify_inclusion(
@@ -613,12 +694,16 @@ impl MuxPortVault {
             customer_id,
             customer_balance,
             proof,
-            &previous.root,
-            previous.total,
+            &source.root,
+            source.root_total,
         ) {
             return Err(VaultError::InvalidProof);
         }
-        if amount > customer_balance {
+        // Double-claim cap: this proof can only pay what is left
+        // of its proven balance after every payout recorded in
+        // later epochs, settle and claim alike.
+        let already_paid = paid_after(env, customer_id, source.root_epoch, latest.epoch);
+        if amount > customer_balance - already_paid {
             return Err(VaultError::ExceedsCustomerBalance);
         }
         let registered: Address = env
@@ -629,36 +714,57 @@ impl MuxPortVault {
         if *to != registered {
             return Err(VaultError::PayoutMismatch);
         }
-        let expected_root = transition_root(
-            &env,
-            customer_id,
-            customer_balance - amount,
-            proof,
-        );
-        if root != expected_root {
-            return Err(VaultError::RootTransitionMismatch);
-        }
+        // Latest-root payout: the fresh root must be the exact
+        // transition, leaf reduced by everything already paid
+        // against this root plus this amount, so a historical
+        // claim cannot be paid again through the latest root.
+        // Historical payout: the latest root is untouched, the
+        // supplied root and count are ignored, and only the
+        // accounting total falls.
+        let (new_root, new_root_total, new_root_epoch, new_count) = if historical {
+            (
+                latest.root.clone(),
+                latest.root_total,
+                latest.root_epoch,
+                latest.count,
+            )
+        } else {
+            let expected_root = transition_root(
+                &env,
+                customer_id,
+                customer_balance - already_paid - amount,
+                proof,
+            );
+            if root != expected_root {
+                return Err(VaultError::RootTransitionMismatch);
+            }
+            (root, latest.root_total - already_paid - amount, latest.epoch + 1, count)
+        };
         let asset = asset(&env)?;
         let client = token::TokenClient::new(&env, &asset);
         let held = client.balance(&env.current_contract_address());
         if amount > held {
             return Err(VaultError::InsufficientBalance);
         }
-        let total = previous.total - amount;
-        let epoch = previous.epoch + 1;
+        let total = latest.total - amount;
+        let epoch = latest.epoch + 1;
         client.transfer(&env.current_contract_address(), to, &amount);
-        env.storage().instance().set(
-            &DataKey::Liabilities,
-            &Liabilities {
-                root,
-                total,
-                count,
-                epoch,
-                // Preserve the epoch surplus exactly: settle must
-                // not unlock deposits that landed after the epoch.
-                held: previous.held - amount,
-            },
-        );
+        let snapshot = Liabilities {
+            root: new_root,
+            total,
+            count: new_count,
+            epoch,
+            // Preserve the epoch surplus exactly: a proven payout
+            // must not unlock deposits that landed after the epoch.
+            held: latest.held - amount,
+            root_total: new_root_total,
+            root_epoch: new_root_epoch,
+        };
+        env.storage()
+            .instance()
+            .set(&DataKey::Liabilities, &snapshot);
+        store_epoch(env, &snapshot);
+        record_paid(env, customer_id, epoch, amount);
         extend_ttl(&env);
         Settled {
             to: to.clone(),
@@ -666,23 +772,37 @@ impl MuxPortVault {
             amount,
             epoch,
             total,
+            source_epoch: source.root_epoch,
         }
         .publish(&env);
         Ok(epoch)
     }
 
     /// Customer exit without the operator. The customer proves
-    /// their balance inside the published root, signs the claim
+    /// their balance inside a published root, signs the claim
     /// with their registered payout address, and the contract
-    /// pays that registered address directly and lowers the
-    /// total with a verified root transition. No admin
-    /// authorization is required or accepted as a substitute:
-    /// an operator who refuses, disappears, or is compromised
-    /// cannot hold customer money that already entered a
-    /// published epoch. A second claim with the old proof fails
-    /// because the root moved. Honest bound: a customer omitted
-    /// from the published root cannot claim against it; omission
-    /// stays detectable, and claims cover published epochs only.
+    /// pays that registered address directly. No admin
+    /// authorization is required or accepted as a substitute,
+    /// and pause does not block this path: pause stops operator
+    /// operations, never customer exit, so an operator who
+    /// refuses, disappears, is compromised, or pauses the vault
+    /// cannot hold customer money that entered a published
+    /// epoch.
+    ///
+    /// `epoch` names the published epoch whose root proves the
+    /// balance. Pass the latest root epoch for a normal exit
+    /// with a verified root transition, or any older published
+    /// epoch if a newer root omitted or shrank this customer:
+    /// every published root is kept on chain, and the claim is
+    /// capped at the proven balance minus everything already
+    /// paid to this customer in later epochs, so the same
+    /// balance can never be claimed twice across epochs, settle
+    /// included. Honest bound: a balance that never entered any
+    /// published epoch cannot claim, and a historical claim
+    /// still needs pooled funds and accounting total to cover
+    /// it, so an operator who first pays out inflated balances
+    /// to others can leave the pool short. Omission alone no
+    /// longer kills the exit.
     pub fn claim_exit(
         env: Env,
         amount: i128,
@@ -691,10 +811,10 @@ impl MuxPortVault {
         proof: Vec<ProofStep>,
         root: BytesN<32>,
         count: u32,
+        epoch: u64,
     ) -> Result<u64, VaultError> {
-        if is_paused(&env) {
-            return Err(VaultError::Paused);
-        }
+        // Deliberately no pause check here. Pause is an operator
+        // brake, not a customer lock.
         if amount <= 0 {
             return Err(VaultError::InvalidAmount);
         }
@@ -715,7 +835,24 @@ impl MuxPortVault {
             &proof,
             root,
             count,
+            epoch,
         )
+    }
+
+    /// One published liabilities epoch by number, kept forever
+    /// so omitted customers can still prove and claim.
+    pub fn epoch_snapshot(env: Env, epoch: u64) -> Option<Liabilities> {
+        env.storage().persistent().get(&DataKey::Epoch(epoch))
+    }
+
+    /// Everything already paid to a customer in epochs after
+    /// `epoch`. A claim against `epoch` is capped at the proven
+    /// balance minus this amount.
+    pub fn paid_after_epoch(env: Env, customer_id: u64, epoch: u64) -> i128 {
+        match Self::liabilities(env.clone()) {
+            Some(latest) => paid_after(&env, customer_id, epoch, latest.epoch),
+            None => 0,
+        }
     }
 
     /// Latest published liabilities snapshot, if any.
@@ -995,6 +1132,28 @@ mod test {
             sibling_is_left: false,
         });
         proof
+    }
+
+    fn proof_2002(env: &Env) -> Vec<ProofStep> {
+        let mut proof = Vec::new(env);
+        proof.push_back(ProofStep {
+            sibling_hash: hex32(
+                env,
+                "348e37f95a7ccd55cad129f46cc11a00f27adc8051aab4af3f0d57cd296ffaa1",
+            ),
+            sibling_sum: 200_000,
+            sibling_is_left: true,
+        });
+        proof
+    }
+
+    // Omission tree: only account 2001, inflated to the whole
+    // 500_000 total, account 2002 gone. Single leaf root.
+    fn omission_root(env: &Env) -> BytesN<32> {
+        hex32(
+            env,
+            "22133d64471de467f58db05fe3b5236c54e7c8c44600b09b774d50ddcfc25f82",
+        )
     }
 
     #[test]
@@ -1315,13 +1474,14 @@ mod test {
             &proof_2001(&f.env),
             &root_after_full_settle(&f.env),
             &2,
+            &1,
         );
         assert_eq!(epoch, 2);
         let token_client = token::TokenClient::new(&f.env, &f.asset);
         assert_eq!(token_client.balance(&customer), 200_000);
         assert_eq!(vault.liabilities().unwrap().total, 300_000);
-        // Double claim with the old proof: the root moved, the
-        // same proof no longer folds to the published root.
+        // Double claim with the old proof: the proof still folds
+        // to epoch 1, but the paid cap for that epoch is spent.
         assert_eq!(
             vault.try_claim_exit(
                 &200_000,
@@ -1330,8 +1490,9 @@ mod test {
                 &proof_2001(&f.env),
                 &root_after_full_settle(&f.env),
                 &2,
+                &1,
             ),
-            Err(Ok(VaultError::InvalidProof))
+            Err(Ok(VaultError::ExceedsCustomerBalance))
         );
     }
 
@@ -1351,6 +1512,7 @@ mod test {
                 &proof_2001(&f.env),
                 &root_after_full_settle(&f.env),
                 &2,
+                &1,
             ),
             Err(Ok(VaultError::InvalidProof))
         );
@@ -1363,6 +1525,7 @@ mod test {
                 &proof_2001(&f.env),
                 &root_after_full_settle(&f.env),
                 &2,
+                &1,
             ),
             Err(Ok(VaultError::ExceedsCustomerBalance))
         );
@@ -1375,6 +1538,7 @@ mod test {
                 &proof_2001(&f.env),
                 &root(8, &f.env),
                 &2,
+                &1,
             ),
             Err(Ok(VaultError::RootTransitionMismatch))
         );
@@ -1389,9 +1553,203 @@ mod test {
                 &proof_2001(&f.env),
                 &root_after_full_settle(&f.env),
                 &2,
+                &1,
             )
             .is_err());
         assert_eq!(vault.balance(), 1_000_000);
+    }
+
+    #[test]
+    fn pause_blocks_operator_never_customer_exit() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        vault.pause();
+        assert!(vault.paused());
+        // Operator operations stop.
+        assert_eq!(
+            vault.try_withdraw(&customer, &10),
+            Err(Ok(VaultError::Paused))
+        );
+        assert_eq!(
+            vault.try_publish_liabilities(&tree_root(&f.env), &500_000, &2),
+            Err(Ok(VaultError::Paused))
+        );
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::Paused))
+        );
+        // Customer exit stays open, payout signature only.
+        let epoch = vault.claim_exit(
+            &200_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &root_after_full_settle(&f.env),
+            &2,
+            &1,
+        );
+        assert_eq!(epoch, 2);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&customer), 200_000);
+        assert_eq!(vault.liabilities().unwrap().total, 300_000);
+        vault.unpause();
+        assert!(!vault.paused());
+    }
+
+    #[test]
+    fn omitted_customer_claims_historical_epoch() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let first = Address::generate(&f.env);
+        let second = Address::generate(&f.env);
+        vault.register_payout(&2001, &first);
+        vault.register_payout(&2002, &second);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // Operator omits 2002, inflates 2001 to the same total.
+        vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
+        assert_eq!(vault.liabilities().unwrap().epoch, 2);
+        assert_eq!(vault.epoch_snapshot(&1).unwrap().total, 500_000);
+        // Historical claim against epoch 1 still pays in full.
+        let epoch = vault.claim_exit(
+            &300_000,
+            &2002,
+            &300_000,
+            &proof_2002(&f.env),
+            &omission_root(&f.env),
+            &1,
+            &1,
+        );
+        assert_eq!(epoch, 3);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&second), 300_000);
+        let snapshot = vault.liabilities().unwrap();
+        assert_eq!(snapshot.total, 200_000);
+        assert_eq!(snapshot.root, omission_root(&f.env));
+        assert_eq!(snapshot.root_epoch, 2);
+        assert_eq!(vault.paid_after_epoch(&2002, &1), 300_000);
+        // Second historical claim: cap is exhausted.
+        assert_eq!(
+            vault.try_claim_exit(
+                &1,
+                &2002,
+                &300_000,
+                &proof_2002(&f.env),
+                &omission_root(&f.env),
+                &1,
+                &1,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        // Unknown epoch is rejected, not guessed.
+        assert_eq!(
+            vault.try_claim_exit(
+                &1,
+                &2002,
+                &300_000,
+                &proof_2002(&f.env),
+                &omission_root(&f.env),
+                &1,
+                &99,
+            ),
+            Err(Ok(VaultError::UnknownEpoch))
+        );
+        assert_eq!(vault.balance(), 700_000);
+    }
+
+    #[test]
+    fn settle_then_historical_claim_same_balance_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        vault.settle(
+            &customer,
+            &200_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &root_after_full_settle(&f.env),
+            &2,
+        );
+        // Same epoch 1 proof, balance already paid by settle.
+        assert_eq!(
+            vault.try_claim_exit(
+                &1,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+                &1,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+    }
+
+    #[test]
+    fn historical_claim_then_settle_cannot_double_pay() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let first = Address::generate(&f.env);
+        let second = Address::generate(&f.env);
+        vault.register_payout(&2001, &first);
+        vault.register_payout(&2002, &second);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
+        // 2002 exits historically in full.
+        vault.claim_exit(
+            &300_000,
+            &2002,
+            &300_000,
+            &proof_2002(&f.env),
+            &omission_root(&f.env),
+            &1,
+            &1,
+        );
+        // Operator settles the inflated 2001 leaf in full: the
+        // accounting total only has 200_000 left, so 500_000 is
+        // rejected before any money moves.
+        assert_eq!(
+            vault.try_settle(
+                &first,
+                &500_000,
+                &2001,
+                &500_000,
+                &Vec::new(&f.env),
+                &root(8, &f.env),
+                &1,
+            ),
+            Err(Ok(VaultError::LiabilitiesDecrease))
+        );
+        // Settling what accounting still covers works, with the
+        // transition leaf reduced to 300_000.
+        let settled_root = hex32(
+            &f.env,
+            "437d25259a2f41cb52dc5f24f8a93c48eff632c51c3d7988fdc3a9ebee599d7d",
+        );
+        vault.settle(
+            &first,
+            &200_000,
+            &2001,
+            &500_000,
+            &Vec::new(&f.env),
+            &settled_root,
+            &1,
+        );
+        assert_eq!(vault.liabilities().unwrap().total, 0);
+        assert_eq!(vault.balance(), 500_000);
     }
 
     #[test]

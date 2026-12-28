@@ -15,7 +15,7 @@ test("second asset is Circle testnet USDC with its own vault", () => {
 test("USDC account W address matches the on-chain proof", () => {
   assert.equal(
     muxedContractAddress(USDC_ASSET.vaultId, 3001n),
-    "WA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVSAAAAAAAAAALXF5QC",
+    "WDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXQAAAAAAAAAALXGVOM",
   );
 });
 

@@ -30,6 +30,12 @@ muxport.expectPayment(second.muxedId, 30_000_000n, 3600);
 const secondExact = await muxport.pay(second.muxedId, 30_000_000n);
 log.secondExactPayment = { hash: secondExact.hash, ledger: secondExact.ledger };
 
+const third = muxport.createVirtualAccount("Third Customer");
+log.thirdAccount = third;
+muxport.expectPayment(third.muxedId, 20_000_000n, 3600);
+const thirdExact = await muxport.pay(third.muxedId, 20_000_000n);
+log.thirdExactPayment = { hash: thirdExact.hash, ledger: thirdExact.ledger };
+
 await muxport.syncDeposits();
 log.balanceStroops = muxport.getBalance(account.muxedId).toString();
 log.secondBalanceStroops = muxport.getBalance(second.muxedId).toString();
@@ -59,6 +65,7 @@ if (queued) {
 // settle and claim_exit can then only pay the registered address.
 log.registerPayoutFirst = await muxport.registerPayout(account.muxedId);
 log.registerPayoutSecond = await muxport.registerPayout(second.muxedId);
+log.registerPayoutThird = await muxport.registerPayout(third.muxedId);
 
 const published = await muxport.publishLiabilities();
 log.liabilitiesPublished = published;
@@ -108,9 +115,59 @@ log.attackTamperedRoot = await muxport.attackTamperedRoot(second.muxedId, 1_000_
 const claim = await muxport.claimExit(second.muxedId, 10_000_000n);
 log.claimExit = claim;
 log.secondBalanceAfterClaimStroops = muxport.getBalance(second.muxedId).toString();
-// Double claim with the pre-claim balance and proof: root moved,
-// simulation must reject.
+// Double claim with the pre-claim balance and proof: the paid
+// cap for that epoch is spent, simulation must reject.
 log.attackDoubleClaim = await muxport.attackDoubleClaim(second.muxedId, 10_000_000n, 40_000_000n);
+
+// Pause blocks the operator, never the customer. Admin pauses,
+// customer 2002 claims another 1 XLM with only the payout
+// signature, then the operator unpauses.
+const treeBeforePause = muxport.liabilitiesTree();
+log.pause = await muxport.pause();
+const pausedClaim = await muxport.claimExit(second.muxedId, 10_000_000n);
+log.pausedClaimExit = pausedClaim;
+log.unpause = await muxport.unpause();
+log.secondBalanceAfterPausedClaimStroops = muxport.getBalance(second.muxedId).toString();
+
+// Omission attack, acted out honestly: operator publishes a
+// root that drops account 2002 and inflates account 2003 to
+// keep the same total. The omitted customer then claims
+// against the older epoch that included them. Snapshot that
+// epoch proof first.
+const honestTree = muxport.liabilitiesTree();
+const honestEpoch = pausedClaim.epoch as number;
+const honestProof2002 = honestTree.proofs[second.muxedId] ?? [];
+const honestBalance2002 = muxport.getBalance(second.muxedId);
+const omission = await muxport.publishCustomLiabilities([
+  { muxedId: account.muxedId, balance: "0" },
+  {
+    muxedId: third.muxedId,
+    balance: (muxport.getBalance(third.muxedId) + honestBalance2002).toString(),
+  },
+]);
+log.omissionPublish = omission;
+const historicalClaim = await muxport.claimHistoricalExit(
+  second.muxedId,
+  10_000_000n,
+  honestEpoch,
+  honestBalance2002,
+  honestProof2002,
+);
+log.historicalClaimExit = historicalClaim;
+// Claiming the same historical balance again beyond the paid
+// cap must reject in simulation.
+log.attackHistoricalDoubleClaim = await muxport.simulateHistoricalClaim(
+  second.muxedId,
+  honestBalance2002,
+  honestEpoch,
+  honestBalance2002,
+  honestProof2002,
+);
+// Operator republishes the honest tree so the demo epoch, the
+// local ledger, and the chain agree again.
+const finalPublish = await muxport.publishLiabilities();
+log.finalPublish = finalPublish;
+log.verifySecondFinal = await muxport.verifyMyBalance(second.muxedId);
 log.vaultBalanceStroops = (await muxport.vaultBalance()).toString();
 
 const tree = muxport.liabilitiesTree();
@@ -118,9 +175,14 @@ writeFileSync(
   new URL("../docs/liabilities-proof.json", import.meta.url),
   JSON.stringify(
     {
-      epoch: claim.epoch,
-      txHash: claim.hash,
+      epoch: finalPublish.epoch,
+      txHash: finalPublish.hash,
       claimExitTx: claim.hash,
+      pausedClaimExitTx: pausedClaim.hash,
+      historicalClaimExitTx: historicalClaim.hash,
+      historicalEpoch: honestEpoch,
+      historicalBalance: honestBalance2002.toString(),
+      historicalProof: honestProof2002,
       root: tree.root,
       total: tree.total,
       count: tree.count,

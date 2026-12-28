@@ -1,10 +1,26 @@
 {
-  "epoch": 4,
-  "txHash": "375431dcb0696c3c6a381a39a62077f73ef3943e924badd87bb150ba53f81147",
-  "claimExitTx": "375431dcb0696c3c6a381a39a62077f73ef3943e924badd87bb150ba53f81147",
-  "root": "da6c4cd6282877c83b8d9c7ff1a217a1c40987a6410dd539b16d87bfad5e0fb7",
+  "epoch": 8,
+  "txHash": "56fdf215d63e9d8ecc366967f7afdeb3c49f65cfe45ac68e8a02ba536b49eeb6",
+  "claimExitTx": "73b14118cdb4576cb598d708c5b93924a947efe03a3c21dad987765a64a99710",
+  "pausedClaimExitTx": "64f75489c702e6b833785b409f5103cdd62a679d452575fc2b9df7ffd0f4f9c6",
+  "historicalClaimExitTx": "8fdc5113a113d2b74a2ca7cbb5f28bb8bcd719b6154ca79070030f64b64b0910",
+  "historicalEpoch": 5,
+  "historicalBalance": "20000000",
+  "historicalProof": [
+    {
+      "siblingHash": "a8f6fc4ec65d384ff7664585a8da9b5e8d254d63b77071242cc913dfb1bc72a3",
+      "siblingSum": "0",
+      "side": "left"
+    },
+    {
+      "siblingHash": "1ecd92c2386f05fb6d2b2cf77328e7cf46e068d9a256e76c269cf39076023df8",
+      "siblingSum": "20000000",
+      "side": "right"
+    }
+  ],
+  "root": "4018ba81e94ffc458cbcbb6eabc710a72aa14be89e490a492b72b71da2c8e438",
   "total": "30000000",
-  "count": 2,
+  "count": 3,
   "leaves": [
     {
       "muxedId": "2001",
@@ -12,14 +28,23 @@
     },
     {
       "muxedId": "2002",
-      "balance": "30000000"
+      "balance": "10000000"
+    },
+    {
+      "muxedId": "2003",
+      "balance": "20000000"
     }
   ],
   "proofs": {
     "2001": [
       {
-        "siblingHash": "8c306faa9f0b639382f6641c08a01c81bac3e7a45d629ff4c01451c36818e5c0",
-        "siblingSum": "30000000",
+        "siblingHash": "b6a8588f5b258afb286ce8b9d235d1b1027c63b7e0e229943efda4f30427a5ba",
+        "siblingSum": "10000000",
+        "side": "right"
+      },
+      {
+        "siblingHash": "1ecd92c2386f05fb6d2b2cf77328e7cf46e068d9a256e76c269cf39076023df8",
+        "siblingSum": "20000000",
         "side": "right"
       }
     ],
@@ -27,6 +52,23 @@
       {
         "siblingHash": "a8f6fc4ec65d384ff7664585a8da9b5e8d254d63b77071242cc913dfb1bc72a3",
         "siblingSum": "0",
+        "side": "left"
+      },
+      {
+        "siblingHash": "1ecd92c2386f05fb6d2b2cf77328e7cf46e068d9a256e76c269cf39076023df8",
+        "siblingSum": "20000000",
+        "side": "right"
+      }
+    ],
+    "2003": [
+      {
+        "siblingHash": "63c7205e87c41a09f2006926d92f28c35dbaff9c196513e85e0e3c7803d82cb0",
+        "siblingSum": "0",
+        "side": "right"
+      },
+      {
+        "siblingHash": "3d2a62afdca6db26dd34c52892cb0a1fcaf37628050f1717096ce1025dc9e767",
+        "siblingSum": "10000000",
         "side": "left"
       }
     ]

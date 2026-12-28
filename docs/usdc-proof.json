@@ -2,23 +2,23 @@
   "asset": "USDC",
   "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   "sacId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  "vaultId": "CA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVS25A",
-  "deployTx": "68be530633586931552cf41d0ce928556cc1be28d5f016321bafe3e9202fff80",
-  "initTx": "65e7d915e907ff01216203059ee5b971a58526920e7873a6f5659229dbb2e902",
-  "buyUsdcTx": "629cdac76eb1291c4e33cb5cb2d1b13675ec2a94aa54ad737c1d4c470c1ec188",
+  "vaultId": "CDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXRAPX",
+  "deployTx": "ad576473bbc13d1d4744641861608323375a8ef8096083ebe886aa77b7ea23ce",
+  "initTx": "83126e98f73862a62464782982aa4c2e08e032d8881bdb3d13e7209882611ae4",
+  "payerUsdcBefore": "400000000",
   "muxedId": "3001",
-  "wAddress": "WA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVSAAAAAAAAAALXF5QC",
-  "exactTx": "79fa37e1c9c0363f27a2050aaaffa4d7fe427319ee64992ba709959f4515c2c1",
-  "duplicateTx": "ba68ce5dbe926fd453f788773bbd5dad76fe9e989a7e7f46533a90392ec060dd",
+  "wAddress": "WDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXQAAAAAAAAAALXGVOM",
+  "exactTx": "b7f115a12eea10a2ea761184425496e6e649c37ce1c48c1c11443bd4f8761872",
+  "duplicateTx": "d93db4a5bff81871cf5a37df5d3db6f6ef7c17f90b3ed3fffb9b55d24c8b0c8f",
   "reconciled": [
     {
-      "txHash": "79fa37e1c9c0363f27a2050aaaffa4d7fe427319ee64992ba709959f4515c2c1",
+      "txHash": "b7f115a12eea10a2ea761184425496e6e649c37ce1c48c1c11443bd4f8761872",
       "outcome": "credited",
       "credited": "50000000",
       "refundQueued": "0"
     },
     {
-      "txHash": "ba68ce5dbe926fd453f788773bbd5dad76fe9e989a7e7f46533a90392ec060dd",
+      "txHash": "d93db4a5bff81871cf5a37df5d3db6f6ef7c17f90b3ed3fffb9b55d24c8b0c8f",
       "outcome": "duplicate",
       "credited": "0",
       "refundQueued": "50000000"
@@ -26,7 +26,7 @@
   ],
   "virtualBalanceUsdc": "50000000",
   "liabilities": {
-    "txHash": "49dd7306bc9939dfc4f6e24449af485ad134fdc864acf637df14c48892495d16",
+    "txHash": "a740f17da8272e23d132f527507db863d08e43157f5089a23435851814d79329",
     "root": "e4efc51810a4cc70a511e3925498aa4ef459b863fd647e87805b118cff2c0aac",
     "total": "50000000",
     "count": 2,

@@ -25,6 +25,8 @@ import {
   registerPayout,
   simulateClaimExit,
   payVirtualAccount,
+  pauseVault,
+  unpauseVault,
   publishLiabilities,
   readLiabilities,
   settleLiabilities,
@@ -254,7 +256,7 @@ export class MuxPort {
     const onChain = await readLiabilities(this.admin, this.config.vaultId);
     if (!onChain) throw new Error("publish liabilities first");
     const tree = this.liabilitiesTree();
-    if (tree.root !== onChain.root || tree.total !== onChain.total) {
+    if (tree.root !== onChain.root || tree.total !== onChain.rootTotal) {
       throw new Error("local tree does not match published epoch, publish first");
     }
     const balance = this.engine.balanceOf(muxedId);
@@ -414,7 +416,7 @@ export class MuxPort {
     const onChain = await readLiabilities(this.admin, this.config.vaultId);
     if (!onChain) throw new Error("publish liabilities first");
     const tree = this.liabilitiesTree();
-    if (tree.root !== onChain.root || tree.total !== onChain.total) {
+    if (tree.root !== onChain.root || tree.total !== onChain.rootTotal) {
       throw new Error("local tree does not match published epoch, publish first");
     }
     const balance = this.engine.balanceOf(muxedId);
@@ -437,6 +439,7 @@ export class MuxPort {
       tree.proofs[muxedId] ?? [],
       remaining.root,
       remaining.count,
+      onChain.rootEpoch,
     );
     const after = await readLiabilities(this.admin, this.config.vaultId);
     this.engine.recordSettlement({
@@ -459,6 +462,96 @@ export class MuxPort {
     return { ...result, epoch: after?.epoch ?? null, total: remaining.total, root: remaining.root };
   }
 
+  /** Pause operator operations. Customer exit stays open. */
+  async pause() {
+    return pauseVault(this.admin, this.config.vaultId);
+  }
+
+  async unpause() {
+    return unpauseVault(this.admin, this.config.vaultId);
+  }
+
+  /**
+   * Publish an arbitrary liabilities tree. Used by the proof
+   * cycle to act out the omission attack honestly on testnet:
+   * a root that drops a customer while keeping the total.
+   */
+  async publishCustomLiabilities(leaves: { muxedId: string; balance: string }[]) {
+    const tree = buildLiabilities(leaves);
+    const result = await publishLiabilities(
+      this.admin,
+      this.config.vaultId,
+      tree.root,
+      BigInt(tree.total),
+      tree.count,
+    );
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    return { ...result, root: tree.root, total: tree.total, count: tree.count, epoch: onChain?.epoch ?? null };
+  }
+
+  /**
+   * Historical exit: claim against an older published epoch
+   * that included this customer, after a newer root omitted
+   * them. The contract caps the amount at the proven balance
+   * minus payouts already recorded since that epoch.
+   */
+  async claimHistoricalExit(
+    muxedId: string,
+    amountStroops: bigint,
+    epoch: number,
+    provenBalance: bigint,
+    proof: { siblingHash: string; siblingSum: string; side: "left" | "right" }[],
+  ) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const result = await claimExit(
+      this.payer,
+      this.config.vaultId,
+      amountStroops,
+      muxedId,
+      provenBalance,
+      proof,
+      onChain.root,
+      onChain.count,
+      epoch,
+    );
+    const after = await readLiabilities(this.admin, this.config.vaultId);
+    this.engine.recordSettlement({
+      muxedId,
+      amount: amountStroops.toString(),
+      to: this.config.payerPublic,
+      txHash: result.hash,
+      epoch: after?.epoch ?? onChain.epoch + 1,
+      settledAt: new Date().toISOString(),
+    });
+    this.save();
+    return { ...result, epoch: after?.epoch ?? null, total: after?.total ?? null, sourceEpoch: epoch };
+  }
+
+  /** Simulate a historical claim, for double-claim checks. */
+  async simulateHistoricalClaim(
+    muxedId: string,
+    amountStroops: bigint,
+    epoch: number,
+    provenBalance: bigint,
+    proof: { siblingHash: string; siblingSum: string; side: "left" | "right" }[],
+  ) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const sim = await simulateClaimExit(
+      this.payer,
+      this.config.vaultId,
+      amountStroops,
+      muxedId,
+      provenBalance,
+      proof,
+      onChain.root,
+      onChain.count,
+      epoch,
+    );
+    return { simulationRejected: sim.rejected, error: sim.error ?? null };
+  }
+
   /**
    * Attack: claim again with the same proof after a successful
    * exit, or claim with a fake balance. Simulated against the
@@ -477,6 +570,7 @@ export class MuxPort {
       tree.proofs[muxedId] ?? [],
       tree.root,
       tree.count,
+      onChain.rootEpoch,
     );
     return {
       muxedId,
@@ -500,7 +594,7 @@ export class MuxPort {
     }
     const tree = this.liabilitiesTree();
     const proof = tree.proofs[muxedId] ?? [];
-    const included = verifyInclusion(muxedId, balance, proof, onChain.root, onChain.total);
+    const included = verifyInclusion(muxedId, balance, proof, onChain.root, onChain.rootTotal);
     const pooled = await this.vaultBalance();
     return {
       muxedId,

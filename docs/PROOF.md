@@ -509,3 +509,27 @@ inclusion in the browser.
   funds, no pilot partner, custodial by design, omission from a
   new liabilities root is detectable by the omitted customer, not
   prevented.
+
+## Enforceable exit hardened: pause cannot block it, omission cannot kill it
+
+Current live vaults, redeployed with epoch history and paid caps:
+
+- XLM vault `CCUSB254O5QA2LBAP5NVRPIMTRAK3AE5BBC2KCHXE7FYHA2RZ4MQZGKB`, deploy tx [43670091](https://stellar.expert/explorer/testnet/tx/43670091de278c1cb4221261cdf8494e7be612d36ec6a1aa1ef582d1be6a409e), initialize tx [993b8a25](https://stellar.expert/explorer/testnet/tx/993b8a259354f2939f826b230fe165081cde67758d90f608ac844f56374bfdf1)
+- USDC vault `CDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXRAPX`, deploy tx [ad576473](https://stellar.expert/explorer/testnet/tx/ad576473bbc13d1d4744641861608323375a8ef8096083ebe886aa77b7ea23ce), initialize tx [83126e98](https://stellar.expert/explorer/testnet/tx/83126e98f73862a62464782982aa4c2e08e032d8881bdb3d13e7209882611ae4)
+
+Full XLM cycle, rerun with `npm run proof`:
+
+- Exact credits: 2001 tx [3b4b70e8](https://stellar.expert/explorer/testnet/tx/3b4b70e87317d67c84f2a9c18a6062f7235ccd1332635ba2e1df87053e9a68ea), 2002 tx [685a261e](https://stellar.expert/explorer/testnet/tx/685a261eac6860372bdb390045953a2d5792cac5107457391b6083fe17f80f49), 2003 tx [d957aad0](https://stellar.expert/explorer/testnet/tx/d957aad0ae09372dece0ae0f58b05d365c5230d3c240eae61fe19a323386ff14)
+- Duplicate fail closed tx [cbc9d1a2](https://stellar.expert/explorer/testnet/tx/cbc9d1a2329065fcfd1053f7619f68bcfc0bce46a462a868c13031f73e181354), refund tx [7b4008c2](https://stellar.expert/explorer/testnet/tx/7b4008c21f0b8a5a292dcf304184a31355b1f6f5946a6262c1b607cfbb211acb). Unknown ID tx [8091f765](https://stellar.expert/explorer/testnet/tx/8091f76599b3f215a9bbbee64732ea027c82ff5c033e530f939e2eb40e45e789)
+- Payout registration: 2001 tx [5210a90d](https://stellar.expert/explorer/testnet/tx/5210a90d27549b8674eaa6cf29e028bf6a7fd457be8c31f237643f2bd5031788), 2002 tx [df013772](https://stellar.expert/explorer/testnet/tx/df013772829f333043cc77b3a23543a64e8d50641642f07d87a77c9dde7d2013), 2003 tx [f0a2aa77](https://stellar.expert/explorer/testnet/tx/f0a2aa777d33f40f5ab410b4519fd897f579e3d47e964559983c8f0ea8e14c66)
+- Epoch 1 tx [8bf41330](https://stellar.expert/explorer/testnet/tx/8bf41330e353bed4d41caf1c11ce4802a53174256b0fd337b7aedd26bba5a786), 7 XLM owed to 3 accounts, pooled 8 XLM, both checked customers included and solvent
+- Attacks simulated rejected: inflate error 7, drain error 6, stale epoch withdraw error 6 after fresh deposit tx [53859961](https://stellar.expert/explorer/testnet/tx/5385996163b57f5876277b59810ccc645ca4c78f72ed4c246ec1b73680de13f9), settle to operator error 13, tampered root error 14, double claim error 10, historical double claim error 11
+- Surplus withdraw 0.5 XLM tx [e0b284cd](https://stellar.expert/explorer/testnet/tx/e0b284cd18ad424ed97d26d6f19dae1ff3e6c5ac3fc252e363cbcf1e2e429971). Settle 2001 in full tx [446a3e2f](https://stellar.expert/explorer/testnet/tx/446a3e2f509eccf359f81d1fa7f4f3e471b6456252beccbf26e6c6465073280a), total 7 to 5 XLM
+- Customer exit: 2002 claimed 1 XLM tx [73b14118](https://stellar.expert/explorer/testnet/tx/73b14118cdb4576cb598d708c5b93924a947efe03a3c21dad987765a64a99710), payout signature only
+- Paused exit: admin paused tx [b3b1161d](https://stellar.expert/explorer/testnet/tx/b3b1161d273989d236b43d9fca3416f932acf95e4e65ebc43372acceb29b55f0), 2002 claimed another 1 XLM tx [64f75489](https://stellar.expert/explorer/testnet/tx/64f75489c702e6b833785b409f5103cdd62a679d452575fc2b9df7ffd0f4f9c6), admin unpaused tx [af62522a](https://stellar.expert/explorer/testnet/tx/af62522ae5c344c10a04f2ecd705eddeb086e938432dc14e578ab08ac0435a05). Pause blocks withdraw, publish, settle, and register. It never blocks claim_exit
+- Historical exit: operator published an omission root dropping 2002 tx [40ec2540](https://stellar.expert/explorer/testnet/tx/40ec2540177a9be6ce993dd857dfc99f3d8cf976f6ee2c550cb771bce94170a6), total kept at 4 XLM by inflating 2003. Account 2002 claimed 1 XLM against epoch 5 tx [8fdc5113](https://stellar.expert/explorer/testnet/tx/8fdc5113a113d2b74a2ca7cbb5f28bb8bcd719b6154ca79070030f64b64b0910). Every published epoch root is stored on chain, and payouts are recorded per epoch, so a claim against an older epoch is capped at the proven balance minus everything paid since that epoch
+- Final honest epoch 8 tx [56fdf215](https://stellar.expert/explorer/testnet/tx/56fdf215d63e9d8ecc366967f7afdeb3c49f65cfe45ac68e8a02ba536b49eeb6), 3 XLM owed to 3 accounts, pooled 3.5 XLM, account 2002 balance 1 XLM included
+
+USDC cycle, rerun with `npm run proof:usdc`: exact 5 USDC tx [b7f115a1](https://stellar.expert/explorer/testnet/tx/b7f115a12eea10a2ea761184425496e6e649c37ce1c48c1c11443bd4f8761872), duplicate tx [d93db4a5](https://stellar.expert/explorer/testnet/tx/d93db4a5bff81871cf5a37df5d3db6f6ef7c17f90b3ed3fffb9b55d24c8b0c8f), epoch 1 tx [a740f17d](https://stellar.expert/explorer/testnet/tx/a740f17da8272e23d132f527507db863d08e43157f5089a23435851814d79329), 5 USDC owed to 2 accounts against 10 USDC pooled, inclusion verified, inflate and drain simulated rejected errors 7 and 6.
+
+Tests at this proof: 29 TypeScript, 5 SDK, 28 contract, 62 passed, 0 failed.
