@@ -6,24 +6,27 @@
 <title>MuxPort: One Vault, Every Customer Can Leave</title>
 <meta name="description" content="One Soroban vault, every customer gets their own deposit address, and can exit without the operator. Live Stellar testnet demo, no wallet needed.">
 <link rel="icon" href="logo.png">
-<link rel="stylesheet" href="style.css?v=rivalclass2">
+<link rel="stylesheet" href="style.css?v=darrcy1">
 </head>
 <body>
-<header class="masthead">
-  <div class="brand">
-    <img class="mark" src="logo.png" alt="MuxPort logo" width="56" height="56">
-    <div>
-      <h1>MuxPort</h1>
-      <p class="tagline">One vault. Every customer gets their own deposit address.</p>
-    </div>
-    <p class="brand-live"><span class="live-dot">LIVE</span> Stellar testnet</p>
+<nav class="menu" aria-label="Demo pages">
+  <a class="brand-mini" href="#overview" aria-label="MuxPort home"><img class="mark" src="logo.png" alt="" width="34" height="34"><span>MuxPort</span></a>
+  <div class="menu-scroll">
+    <button data-nav="overview" aria-selected="true">Overview</button>
+    <button data-nav="live" aria-selected="false">Live demo</button>
+    <button data-nav="attack" aria-selected="false">Attack panel</button>
+    <button data-nav="exit" aria-selected="false">Customer exit</button>
+    <button data-nav="proof" aria-selected="false">Proof</button>
   </div>
+  <span class="brand-live"><span class="live-dot">LIVE</span> Stellar testnet</span>
+</nav>
+<header class="masthead">
 
   <div class="hero-grid">
     <div class="hero-copy reveal">
       <p class="eyebrow">Soroban vault · CAP-84 muxed accounts</p>
       <p class="hero-title">One vault.<br>Every customer<br><em>can leave.</em></p>
-      <p class="hero-sub">Each customer pays their own W address. The contract proves what they are owed, then lets them exit without asking the operator. Pause cannot stop it. A newer root cannot kill it.</p>
+      <p class="hero-sub">Pay your own W address. The contract proves what you are owed. Leave without asking the operator.</p>
       <div class="hero-actions">
         <button class="primary hero-cta" data-goto="live">Try the live demo</button>
         <button class="ghost-cta" data-goto="exit">See the exit</button>
@@ -41,13 +44,20 @@
       <div class="flow-vault">
         <div class="flow-vault-head"><span>ONE SOROBAN VAULT</span><strong>7.00 owed</strong></div>
         <div class="flow-bar" aria-label="Customer balances 2 plus 3 plus 2 equals 7 XLM owed">
-          <span style="--share:28.571%"></span><span style="--share:42.857%"></span><span style="--share:28.571%"></span>
+          <span style="--share:25%"></span><span style="--share:37.5%"></span><span style="--share:25%"></span><span class="surplus" style="--share:12.5%" aria-hidden="true"></span>
         </div>
         <div class="flow-equation mono"><span>2 + 3 + 2 = 7 owed</span><span>8 pooled</span><span>1 surplus</span></div>
       </div>
       <div class="exit-lane">
         <span class="exit-from">2002</span><span class="exit-line" aria-hidden="true"><i></i></span>
         <span class="exit-to">registered payout</span><strong>operator signature: 0</strong>
+      </div>
+      <div class="receipt" aria-label="Exit receipt">
+        <div><span>Exit receipt</span><strong>1.00 XLM</strong></div>
+        <div><span>Customer</span><strong>W · 2002</strong></div>
+        <div><span>Epoch</span><strong>5 · historical</strong></div>
+        <div><span>Operator signatures</span><strong class="mint">0</strong></div>
+        <div class="receipt-hash"><span>Transaction</span><a href="https://stellar.expert/explorer/testnet/tx/a2025c95d75cfd777141c0ddc8bac5c117a34fa413f081f925e8e16049e5396a" target="_blank" rel="noreferrer">a2025c95…396a</a></div>
       </div>
       <div class="console-foot"><span>Paused exit proven</span><span>Historical exit proven</span><span>Double pay rejected</span></div>
       <p class="console-vault-id mono">vault CCJI6PQU…FTK2QW · <span id="vault-balance">create a payer to read the pooled balance</span></p>
@@ -56,13 +66,6 @@
   </div>
 </header>
 
-<nav class="menu" aria-label="Demo pages">
-  <button data-nav="overview" aria-selected="true">Overview</button>
-  <button data-nav="live" aria-selected="false">Live demo</button>
-  <button data-nav="attack" aria-selected="false">Attack panel</button>
-  <button data-nav="exit" aria-selected="false">Customer exit</button>
-  <button data-nav="proof" aria-selected="false">Proof</button>
-</nav>
 
 <main>
   <section class="columns">
@@ -70,14 +73,17 @@
       <div class="page" data-page="overview">
         <p class="lede kinetic">How the money moves.</p>
         <p class="hint">One pooled vault, a W address per customer, liabilities proven on chain, and a customer exit the contract itself honours.</p>
-        <ol class="steps">
-          <li><div class="step-copy"><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</div></li>
-          <li><div class="step-copy"><strong>Expect</strong> a payment of an exact amount before a deadline.</div></li>
-          <li><div class="step-copy"><strong>Pay</strong> the W address. The transfer event carries the customer ID, and MuxPort credits only an exact, on-time payment.</div></li>
-          <li><div class="step-copy"><strong>Fail closed.</strong> Wrong amount, duplicate, expired, or unknown ID goes to the refund queue, never to the wrong customer.</div></li>
-          <li><div class="step-copy"><strong>Prove solvency.</strong> The operator publishes a Merkle sum root of every virtual balance on chain, and the vault cannot withdraw below the total owed.</div></li>
-          <li><div class="step-copy"><strong>Exit alone.</strong> A customer proves their balance in any published epoch, signs with their registered payout address, and the contract pays them directly. Pause cannot stop it. Omission from a newer root cannot kill it.</div></li>
+        <ol class="steps steps-main">
+          <li><div class="step-copy"><strong>Pay your W address</strong>Exact payment, customer ID inside the address. Credit is verified against the transfer event.</div></li>
+          <li><div class="step-copy"><strong>See it in the root</strong>Liabilities are published on chain: 2 + 3 + 2 = 7 XLM owed, 8 pooled.</div></li>
+          <li><div class="step-copy"><strong>Leave alone</strong>Sign with your registered payout. The contract pays you, even paused, even omitted.</div></li>
         </ol>
+        <details class="step-details">
+          <summary>How the guardrails work</summary>
+          <p><strong>Fail closed.</strong> Wrong, duplicate, expired, or unknown payments go to the refund queue, never to the wrong customer.</p>
+          <p><strong>Solvency lock.</strong> The operator cannot withdraw below published liabilities, lower the total without paying, or resurrect a paid balance.</p>
+          <p><strong>Attribution and keeper.</strong> Initial credits verify against real transfer events, reused hashes are rejected, and anyone can refresh exit records before TTL expiry.</p>
+        </details>
         <div class="next-row">
           <button class="primary" data-goto="live">Try the live demo</button>
           <button data-goto="exit">See the customer exit</button>
@@ -137,7 +143,7 @@
         <button id="verify-usdc">Verify USDC vault epoch proof</button>
         <h2>Honest limits</h2>
         <p class="hint">Testnet only. Not audited. No real funds. No pilot partner. The vault is custodial with an enforceable exit: the operator can withdraw epoch surplus and can publish a root that omits a customer, but that customer can still claim against an older epoch that included them. A balance that never entered any published epoch cannot claim, and a historical claim still needs pooled funds to cover it. Epoch records live at maximum protocol TTL and anyone can refresh them, but they expire if nobody refreshes for the full maximum window. MuxPort proves deposit attribution, published solvency, and exit, not trustlessness.</p>
-        <p class="hint"><a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">Demo video</a> · <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a> · <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a></p>
+        <p class="hint"><a href="https://youtu.be/i7Qi_lqaf8E" target="_blank" rel="noreferrer">Demo video</a> · <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a> · <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a></p>
       </div>
 
       <p id="status" role="status"></p>
@@ -146,7 +152,14 @@
     <div class="ledger">
       <h2>Manifest</h2>
       <div id="manifest" class="rows"><p class="empty">No deposits yet. Create your payer and pay your account.</p></div>
-      <h2>Operator proof, already on chain</h2>
+      <h2>Proof, already on chain</h2>
+      <div class="proof-showcase">
+        <a class="proof-card" href="https://stellar.expert/explorer/testnet/tx/26423ab326bdf7bcbd2ce4257e4b3c3828a3f8140754eb5987ba8a671807e3fe" target="_blank" rel="noreferrer"><span>Paused exit</span><strong>1 XLM left while paused</strong><small class="mono">26423ab3…e3fe</small></a>
+        <a class="proof-card" href="https://stellar.expert/explorer/testnet/tx/a2025c95d75cfd777141c0ddc8bac5c117a34fa413f081f925e8e16049e5396a" target="_blank" rel="noreferrer"><span>Historical exit</span><strong>Omitted, still paid from epoch 5</strong><small class="mono">a2025c95…396a</small></a>
+        <div class="proof-card reject"><span>Double pay</span><strong>Same balance again: rejected</strong><small class="mono">simulation · error 11</small></div>
+      </div>
+      <details class="all-proof">
+        <summary>See all proof</summary>
       <div class="rows">
         <div class="row"><span class="stamp credited">credited</span><span class="detail">ID 2001 paid 2 XLM exact to its W address, credited 2 XLM, signed receipt issued</span><span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/b7508f1d343f4dcb3d103e76de6d3985e4345e06ae0b8aa95aebfefd2d860784" target="_blank" rel="noreferrer"> b7508f1d...0784</a></span></div>
         <div class="row"><span class="stamp duplicate">duplicate</span><span class="detail">ID 2001 paid again, fail closed, operator refunded the duplicate in full</span><span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/22acea3c45cf52b33c3464683a9d29a8b772aa0931016a28e905058a297eef80" target="_blank" rel="noreferrer">refund 22acea3c...ef80</a></span></div>
@@ -161,12 +174,22 @@
         <div class="row"><span class="stamp credited">refresh</span><span class="detail">A fresh account with no role in the vault refreshed epoch 5 and customer 2002 at maximum protocol TTL, and grouped checkpoint refresh is capped at 64 entries per transaction. Anyone can keep their own exit alive, no operator needed</span><span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/8fdc88ccb885ddba5d72b9f1aa56fe74bcac9c9a4ecd8ea41d0f99215090c923" target="_blank" rel="noreferrer"> 8fdc88cc...c923</a></span></div>
         <div class="row"><span class="stamp duplicate">resurrection</span><span class="detail">Reallocating a paid balance into a fresh root at the same total cannot repay it: payouts are capped at cumulative credited minus cumulative paid per customer, and recording a credit with zero new inflow simulates rejected, error 17</span><span class="mono small">simulation, nothing sent</span></div>
       </div>
+      </details>
       <p class="hint">Your demo account is issued in your browser, not by the operator, so when the operator syncs chain events your deposits land in the refund queue as unmatched. That is the fail-closed rule working on real testnet transactions.</p>
     </div>
   </section>
 
+  <section class="closing" aria-label="Customer exit closing">
+    <p class="closing-line">The operator is not<br>in your <em>exit lane.</em></p>
+    <div class="closing-lane" aria-hidden="true"><span>W · 2002</span><i></i><span>registered payout</span></div>
+    <div class="closing-actions">
+      <button class="primary" data-goto="exit">See the exit</button>
+      <button data-goto="live">Try the live demo</button>
+    </div>
+    <p class="closing-proof mono">84 tests · verified attribution · TTL keeper · Stellar testnet</p>
+  </section>
 </main>
-<script src="pages.js?v=rivalclass2"></script>
-<script src="design.js?v=rivalclass2"></script>
+<script src="pages.js?v=darrcy1"></script>
+<script src="design.js?v=darrcy1"></script>
 </body>
 </html>

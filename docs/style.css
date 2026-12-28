@@ -227,3 +227,47 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
   button{transition:none}
   html{scroll-behavior:auto}
 }
+
+/* Darrcy-discipline pass, original MuxPort receipt system */
+:root{--danger:#ff7a1a}
+.menu{align-items:center;gap:1rem;padding:.7rem clamp(1.2rem,5vw,4.5rem)}
+.brand-mini{display:flex;align-items:center;gap:.65rem;border:0;color:var(--ink);font-weight:800;letter-spacing:.18em;text-transform:uppercase;font-size:.82rem;flex:0 0 auto}
+.brand-mini:hover{color:#fff}.brand-mini .mark{width:34px;height:34px;border-radius:9px}
+.menu-scroll{display:flex;gap:.35rem;flex:1;justify-content:center;min-width:0}
+.masthead{min-height:calc(100svh - 58px);padding-top:1rem}
+.hero-title em{color:var(--accent);font-weight:600}
+.receipt{margin-top:1.4rem;border-top:1px dashed var(--line);padding-top:.4rem}
+.receipt div{display:flex;justify-content:space-between;gap:1rem;padding:.62rem 0;border-bottom:1px solid var(--line-2);font-size:.86rem}
+.receipt span{color:var(--muted)}.receipt strong{font-family:var(--mono);font-weight:700;text-align:right}
+.receipt .mint{color:var(--accent);font-size:1.15rem}
+.receipt a{font-family:var(--mono);font-size:.8rem}
+.flow-bar .surplus{background:rgba(244,244,239,.16);opacity:1}
+.steps-main li{padding:1.35rem .2rem}
+.step-details,.all-proof{margin-top:1.4rem;border-top:1px solid var(--line);border-bottom:1px solid var(--line-2);padding:1rem .2rem}
+.step-details summary,.all-proof summary{cursor:pointer;font-weight:800;color:var(--ink);min-height:40px;display:flex;align-items:center}
+.step-details p{color:var(--muted);line-height:1.65;margin:.8rem 0}
+.step-details strong{color:var(--ink)}
+.proof-showcase{display:grid;gap:0;border-top:1px solid var(--line)}
+.proof-card{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:1rem;align-items:baseline;padding:1.35rem .2rem;border:0;border-bottom:1px solid var(--line-2);color:var(--ink)}
+.proof-card:hover{color:#fff}.proof-card span{font-family:var(--mono);font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+.proof-card strong{font-family:var(--serif);font-size:1.45rem;font-weight:500;line-height:1.15}
+.proof-card small{color:var(--faint)}
+.proof-card.reject span{color:var(--danger)}
+.closing{margin-top:clamp(5rem,10vw,9rem);padding:clamp(3rem,7vw,6rem) 0 1rem;border-top:1px solid var(--line);text-align:left}
+.closing-line{font-family:var(--serif);font-size:clamp(3rem,7vw,6.5rem);line-height:.98;letter-spacing:-.035em;margin:0;font-weight:500}
+.closing-line em{color:var(--accent);font-weight:600}
+.closing-lane{display:grid;grid-template-columns:auto minmax(40px,1fr) auto;align-items:center;gap:1rem;margin:3rem 0 2rem;font-family:var(--mono);font-size:.85rem;color:var(--muted)}
+.closing-lane i{height:1px;background:var(--accent);position:relative}
+.closing-lane i:after{content:"";position:absolute;right:0;top:50%;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translateY(-50%)}
+.closing-actions{display:flex;flex-wrap:wrap;gap:.8rem}.closing-actions button{width:auto;margin:0;padding:1rem 1.7rem;text-align:center}
+.closing-proof{color:var(--faint);font-size:.72rem;margin:1.6rem 0 0}
+@media(max-width:760px){
+ .menu{gap:.7rem;padding:.6rem 1rem}.brand-mini span{display:none}.brand-live{display:none}
+ .menu-scroll{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}.menu-scroll::-webkit-scrollbar{display:none}
+ .menu button{white-space:nowrap;flex:0 0 auto;padding:.6rem 1rem}
+ .masthead{min-height:auto;padding-top:.5rem}
+ .proof-card{grid-template-columns:minmax(0,1fr);gap:.45rem;padding:1.15rem .1rem}
+ .proof-card strong{font-size:1.35rem}
+ .closing-actions{display:grid;grid-template-columns:minmax(0,1fr)}.closing-actions button{width:100%}
+ .receipt div{font-size:.82rem}
+}
