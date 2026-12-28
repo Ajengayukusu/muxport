@@ -13,7 +13,7 @@ node examples/treasurer-webhook.mjs --selftest
 cargo test --manifest-path contracts/vault/Cargo.toml
 ```
 
-Expected: 29 TypeScript, 5 SDK, 28 contract, total 62 passed,
+Expected: 29 TypeScript, 5 SDK, 30 contract, total 64 passed,
 0 failed, treasurer webhook selftest passed.
 
 The same steps as a GitHub Actions workflow, ready to enable

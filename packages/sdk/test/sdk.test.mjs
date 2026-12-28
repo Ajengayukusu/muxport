@@ -13,9 +13,9 @@ import {
 
 test("issue virtual account builds a W address per asset vault", () => {
   const usdc = issueVirtualAccount(USDC, 3001n);
-  assert.equal(usdc.wAddress, "WDFGLKKRQUGDEBA4QEJKXFBAJFVVVBDGNWZUMJ64WHELNFMTEEVXQAAAAAAAAAALXGVOM");
+  assert.equal(usdc.wAddress, "WDC6ZQGVCRL4VCMECJDFFBMUL643DYXPPOWGACNWWQ4GXQ6GWC35OAAAAAAAAAALXFIFO");
   const xlm = issueVirtualAccount(XLM, 2001n);
-  assert.ok(xlm.wAddress.startsWith("WCUSB254"));
+  assert.ok(xlm.wAddress.startsWith("WANJNPDL"));
   assert.notEqual(usdc.wAddress, xlm.wAddress);
 });
 

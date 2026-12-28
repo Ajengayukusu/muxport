@@ -65,7 +65,7 @@ pub enum DataKey {
     /// Registered payout address per customer ID. Settle may only
     /// pay this address.
     Payout(u64),
-    /// Every published liabilities epoch, kept forever so a
+    /// Every published liabilities epoch, kept at maximum protocol TTL, refreshable by anyone, so a
     /// customer omitted from a newer root can still claim
     /// against the epoch that included them.
     Epoch(u64),
@@ -122,9 +122,17 @@ pub struct ProofStep {
 }
 
 fn extend_ttl(env: &Env) {
-    // Keep the instance alive through judging. Roughly 200,000 ledgers
-    // is about eleven days at five seconds per ledger.
-    env.storage().instance().extend_ttl(50_000, 200_000);
+    // Maximum protocol TTL, refreshed on every state-changing call.
+    // Entries still expire if nobody touches the vault for the full
+    // maximum window, so refresh() below is permissionless: anyone,
+    // including a customer protecting their own exit, can extend.
+    let max = env.storage().max_ttl();
+    env.storage().instance().extend_ttl(max / 2, max);
+}
+
+fn extend_persistent(env: &Env, key: &DataKey) {
+    let max = env.storage().max_ttl();
+    env.storage().persistent().extend_ttl(key, max / 2, max);
 }
 
 fn admin(env: &Env) -> Result<Address, VaultError> {
@@ -151,7 +159,7 @@ fn is_paused(env: &Env) -> bool {
 fn store_epoch(env: &Env, snapshot: &Liabilities) {
     let key = DataKey::Epoch(snapshot.epoch);
     env.storage().persistent().set(&key, snapshot);
-    env.storage().persistent().extend_ttl(&key, 50_000, 200_000);
+    extend_persistent(env, &key);
 }
 
 /// Everything paid to this customer in epochs after `epoch`.
@@ -162,11 +170,11 @@ fn paid_after(env: &Env, customer_id: u64, epoch: u64, latest_epoch: u64) -> i12
     let mut paid = 0i128;
     let mut e = epoch + 1;
     while e <= latest_epoch {
-        let amount: i128 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::PaidAt(customer_id, e))
-            .unwrap_or(0);
+        let key = DataKey::PaidAt(customer_id, e);
+        let amount: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        if amount != 0 {
+            extend_persistent(env, &key);
+        }
         paid += amount;
         e += 1;
     }
@@ -177,7 +185,7 @@ fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
     let key = DataKey::PaidAt(customer_id, epoch);
     let previous: i128 = env.storage().persistent().get(&key).unwrap_or(0);
     env.storage().persistent().set(&key, &(previous + amount));
-    env.storage().persistent().extend_ttl(&key, 50_000, 200_000);
+    extend_persistent(env, &key);
 }
 
 #[contractevent]
@@ -500,6 +508,20 @@ impl MuxPortVault {
             if total < previous.total {
                 return Err(VaultError::LiabilitiesDecrease);
             }
+            // Resurrection guard: the total may only rise by money
+            // that actually arrived since the previous epoch
+            // snapshot. Republishing a paid customer balance at
+            // the same amount needs a total increase with no new
+            // pooled inflow behind it, and is rejected. A genuine
+            // new deposit raises the pooled balance first, so a
+            // genuine re-credit passes. Operator money deposited
+            // to back an increase also passes, and then the claim
+            // is paid from that backing, not from other customers.
+            let increase = total - previous.total;
+            let inflow = held - previous.held;
+            if increase > inflow {
+                return Err(VaultError::LiabilitiesExceedBalance);
+            }
         }
         let epoch = Self::liabilities(env.clone()).map(|l| l.epoch + 1).unwrap_or(1);
         let snapshot = Liabilities {
@@ -550,9 +572,7 @@ impl MuxPortVault {
             return Err(VaultError::PayoutAlreadyRegistered);
         }
         env.storage().persistent().set(&key, &payout);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, 50_000, 200_000);
+        extend_persistent(&env, &key);
         extend_ttl(&env);
         PayoutRegistered {
             customer_id,
@@ -584,9 +604,7 @@ impl MuxPortVault {
             return Err(VaultError::Paused);
         }
         env.storage().persistent().set(&key, &new_payout);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, 50_000, 200_000);
+        extend_persistent(&env, &key);
         extend_ttl(&env);
         PayoutChanged {
             customer_id,
@@ -706,11 +724,13 @@ impl MuxPortVault {
         if amount > customer_balance - already_paid {
             return Err(VaultError::ExceedsCustomerBalance);
         }
+        extend_persistent(env, &DataKey::Epoch(source.epoch));
         let registered: Address = env
             .storage()
             .persistent()
             .get(&DataKey::Payout(customer_id))
             .ok_or(VaultError::PayoutNotRegistered)?;
+        extend_persistent(env, &DataKey::Payout(customer_id));
         if *to != registered {
             return Err(VaultError::PayoutMismatch);
         }
@@ -839,7 +859,7 @@ impl MuxPortVault {
         )
     }
 
-    /// One published liabilities epoch by number, kept forever
+    /// One published liabilities epoch by number, kept at maximum TTL
     /// so omitted customers can still prove and claim.
     pub fn epoch_snapshot(env: Env, epoch: u64) -> Option<Liabilities> {
         env.storage().persistent().get(&DataKey::Epoch(epoch))
@@ -858,6 +878,30 @@ impl MuxPortVault {
     /// Latest published liabilities snapshot, if any.
     pub fn liabilities(env: Env) -> Option<Liabilities> {
         env.storage().instance().get(&DataKey::Liabilities)
+    }
+
+    /// Permissionless TTL refresh. Anyone may extend the instance,
+    /// one epoch record, one payout registration, and one paid
+    /// record, so a customer can keep their own exit alive without
+    /// the operator. Pass 0 to skip a part. No authorization: this
+    /// only pays rent to keep existing state, it changes nothing.
+    pub fn refresh(env: Env, epoch: u64, customer_id: u64, paid_epoch: u64) {
+        extend_ttl(&env);
+        if epoch != 0 && env.storage().persistent().has(&DataKey::Epoch(epoch)) {
+            extend_persistent(&env, &DataKey::Epoch(epoch));
+        }
+        if customer_id != 0 && env.storage().persistent().has(&DataKey::Payout(customer_id)) {
+            extend_persistent(&env, &DataKey::Payout(customer_id));
+        }
+        if customer_id != 0
+            && paid_epoch != 0
+            && env
+                .storage()
+                .persistent()
+                .has(&DataKey::PaidAt(customer_id, paid_epoch))
+        {
+            extend_persistent(&env, &DataKey::PaidAt(customer_id, paid_epoch));
+        }
     }
 
     pub fn pause(env: Env) -> Result<(), VaultError> {
@@ -882,7 +926,7 @@ impl MuxPortVault {
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{Address as _, Ledger as _};
     use soroban_sdk::token::StellarAssetClient;
 
     struct Fixture {
@@ -1089,8 +1133,10 @@ mod test {
             Err(Ok(VaultError::LiabilitiesDecrease))
         );
         assert_eq!(vault.liabilities().unwrap().total, 600_000);
-        // Equal and higher totals still publish.
+        // Equal totals publish. Higher totals publish only when
+        // new money actually arrived to back the increase.
         vault.publish_liabilities(&root(8, &f.env), &600_000, &3);
+        StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &100_000);
         vault.publish_liabilities(&root(9, &f.env), &700_000, &4);
         assert_eq!(vault.liabilities().unwrap().total, 700_000);
     }
@@ -1764,5 +1810,53 @@ mod test {
             vault.try_withdraw(&customer, &10),
             Err(Ok(VaultError::NotInitialized))
         );
+    }
+
+    #[test]
+    fn paid_balance_cannot_resurrect_without_new_inflow() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        vault.claim_exit(&200_000,&2001,&200_000,&proof_2001(&f.env),&root_after_full_settle(&f.env),&2,&1);
+        assert_eq!(vault.liabilities().unwrap().total, 300_000);
+        // Operator republishes the same paid balance, total back
+        // to 500k, with no new money in the pool: rejected.
+        assert_eq!(
+            vault.try_publish_liabilities(&tree_root(&f.env), &500_000, &2),
+            Err(Ok(VaultError::LiabilitiesExceedBalance))
+        );
+        // Genuine new deposit arrives, then the same root is a
+        // genuine re-credit backed by inflow and passes.
+        StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &200_000);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        let epoch = vault.claim_exit(&200_000,&2001,&200_000,&proof_2001(&f.env),&root_after_full_settle(&f.env),&2,&3);
+        assert_eq!(epoch, 4);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&customer), 400_000);
+    }
+
+    #[test]
+    fn refresh_extends_ttl_permissionless_near_expiry() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        let max = f.env.storage().max_ttl();
+        assert!(max > 200_000);
+        // Advance close to the old 200k ceiling: state must live.
+        f.env.ledger().set_sequence_number(190_000);
+        assert_eq!(vault.epoch_snapshot(&1).unwrap().total, 500_000);
+        assert_eq!(vault.payout_of(&2001), Some(customer.clone()));
+        // Anyone refreshes, no auth entries at all.
+        f.env.mock_auths(&[]);
+        vault.refresh(&1, &2001, &0);
+        f.env.mock_all_auths();
+        // Advance far past the old ceiling, still alive after refresh.
+        f.env.ledger().set_sequence_number(400_000);
+        assert_eq!(vault.epoch_snapshot(&1).unwrap().total, 500_000);
+        assert_eq!(vault.payout_of(&2001), Some(customer));
     }
 }
