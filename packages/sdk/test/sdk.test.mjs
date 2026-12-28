@@ -37,6 +37,29 @@ test("reconcile credits exact and fails closed on the rest", () => {
   assert.equal(reconcile(null, { muxedId: null, amount: 1n, closedAt: now }).outcome, "unmatched");
 });
 
+test("reconcile accumulates partials like the engine", () => {
+  const account = issueVirtualAccount(USDC, 3001n);
+  const expectation = expectPayment(account, 50_000_000n);
+  const now = new Date();
+  const first = reconcile(expectation, { muxedId: 3001n, amount: 20_000_000n, closedAt: now });
+  assert.equal(first.outcome, "partial");
+  assert.equal(first.credited, 20_000_000n);
+  assert.equal(first.refundQueued, 0n);
+  const second = reconcile(
+    { ...expectation, paidSoFar: first.credited },
+    { muxedId: 3001n, amount: 30_000_000n, closedAt: now },
+  );
+  assert.equal(second.outcome, "credited");
+  assert.equal(second.credited, 30_000_000n);
+  const over = reconcile(
+    { ...expectation, paidSoFar: 40_000_000n },
+    { muxedId: 3001n, amount: 15_000_000n, closedAt: now },
+  );
+  assert.equal(over.outcome, "overpaid");
+  assert.equal(over.credited, 10_000_000n);
+  assert.equal(over.refundQueued, 5_000_000n);
+});
+
 test("verifyInclusion accepts the published USDC leaf shape", async () => {
   // Single-leaf tree: root is the leaf hash, total is the balance.
   const { createHash } = await import("node:crypto");
@@ -90,4 +113,20 @@ test("pay is refused before any transfer until payout is registered", async () =
     client.pay(payer, unregistered, 50_000_000n),
     /payout not registered for customer 987654321/,
   );
+});
+
+test("client.pay completes a real small testnet payment", async () => {
+  const client = new MuxPortClient();
+  const payer = Keypair.random();
+  const funded = await fetch(
+    `https://friendbot.stellar.org/?addr=${payer.publicKey()}`,
+  );
+  assert.ok(funded.ok);
+  // Customer 2001 payout is registered on the live XLM vault, so
+  // the gated pay path sends a real 0.01 XLM SAC transfer to the
+  // W address and confirms it on chain.
+  const account = issueVirtualAccount(XLM, 2001n);
+  const result = await client.pay(payer, account, 100_000n);
+  assert.match(result.hash, /^[0-9a-f]{64}$/);
+  assert.ok(result.ledger > 0);
 });

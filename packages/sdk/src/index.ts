@@ -3,8 +3,8 @@
 // One Soroban vault, many virtual accounts. Each customer pays a W
 // muxed contract address (CAP-84): the vault contract ID plus a
 // 64-bit customer ID. The SAC transfer event carries the customer
-// ID in to_muxed_id, and reconciliation credits only exact, on-time,
-// first-time payments. Everything else fails closed.
+// ID in to_muxed_id, and reconciliation accumulates partial payments
+// toward an expectation and credits exact completion. Everything else fails closed.
 //
 // Testnet only. Not audited. The vault is custodial by design.
 
@@ -56,9 +56,12 @@ export interface Expectation {
   muxedId: bigint;
   amount: bigint;
   expiresAt: Date;
+  /** Already paid toward this expectation by earlier partials. */
+  paidSoFar?: bigint;
 }
 
 export type ReconcileOutcome =
+  | "partial"
   | "credited"
   | "overpaid"
   | "duplicate"
@@ -167,17 +170,25 @@ export function reconcile(
   if (deposit.closedAt > expectation.expiresAt) {
     return { outcome: "expired", credited: 0n, refundQueued: deposit.amount };
   }
-  if (deposit.amount === expectation.amount) {
+  // Partial accumulation, same rule as the engine: payments
+  // toward one expectation add up. Below the remaining amount
+  // is a partial credit, exactly the remainder completes it,
+  // above it credits only what was owed and queues the excess.
+  const remaining = expectation.amount - (expectation.paidSoFar ?? 0n);
+  if (remaining <= 0n) {
+    return { outcome: "duplicate", credited: 0n, refundQueued: deposit.amount };
+  }
+  if (deposit.amount < remaining) {
+    return { outcome: "partial", credited: deposit.amount, refundQueued: 0n };
+  }
+  if (deposit.amount === remaining) {
     return { outcome: "credited", credited: deposit.amount, refundQueued: 0n };
   }
-  if (deposit.amount > expectation.amount) {
-    return {
-      outcome: "overpaid",
-      credited: expectation.amount,
-      refundQueued: deposit.amount - expectation.amount,
-    };
-  }
-  return { outcome: "unmatched", credited: 0n, refundQueued: deposit.amount };
+  return {
+    outcome: "overpaid",
+    credited: remaining,
+    refundQueued: deposit.amount - remaining,
+  };
 }
 
 async function sha256Hex(input: string): Promise<string> {

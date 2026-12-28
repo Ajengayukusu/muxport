@@ -668,3 +668,33 @@ before registration is verified.
 
 Tests at this proof: 29 TypeScript, 7 SDK, 31 contract, 67 passed,
 0 failed, treasurer webhook selftest passed.
+
+## Round 10: paid_after scaling, runbook, SDK partials, 29 Dec 2026
+
+ChatGPT claims verified and fixed. paid_after scanned one PaidAt
+entry per epoch since the proof epoch, so a historical exit after
+hundreds of thousands of epochs would read hundreds of thousands
+of entries. It now binary-searches cumulative payout checkpoints
+kept in one PaidHistory entry per customer: one storage read and
+O(log payouts) comparisons, independent of epoch count. Benchmark
+shape: proof at epoch 1 claimed at epoch 501 previously meant 500
+PaidAt reads; now 1 entry read. New contract test
+historical_exit_after_many_epochs_stays_capped publishes 500
+omission epochs, claims epoch 1 in full, and the second claim is
+rejected error 11. The live testnet vaults predate this
+optimization and remain functionally identical; it applies to the
+contract source in this repo and the next deploy.
+
+RUNBOOK incident text wrongly said pause blocks claim_exit. Fixed:
+pause blocks operator operations only, never customer exit. All
+docs grepped, no other wrong pause claim found.
+
+SDK reconcile now accumulates partial payments like the engine:
+below the remaining amount is a partial credit, exactly the
+remainder completes, above it credits only what was owed and
+queues the excess. New SDK tests cover partial accumulation and a
+positive client.pay completing a real 0.01 XLM testnet payment to
+customer 2001 W address through the payout gate.
+
+Tests at this proof: 29 TypeScript, 9 SDK, 32 contract, 70 passed,
+0 failed. Clean-clone run log: docs/CLEAN-CLONE.md.

@@ -83,6 +83,12 @@ pub enum DataKey {
     Credited(u64),
     /// Cumulative proven payouts to a customer, all epochs.
     PaidTotal(u64),
+    /// Cumulative payout checkpoints (epoch, paid total after
+    /// that epoch) for one customer, in one entry. paid_after
+    /// binary-searches this instead of reading one PaidAt entry
+    /// per epoch, so historical exit cost does not grow with
+    /// the number of epochs since the proof.
+    PaidHistory(u64),
     /// Credits recorded since the last publish. The next
     /// publish total must rise by at least this much, so a
     /// credit cannot be backed by shrinking another leaf.
@@ -134,6 +140,13 @@ pub struct ProofStep {
     pub sibling_is_left: bool,
 }
 
+#[contracttype]
+#[derive(Clone)]
+pub struct PaidCheckpoint {
+    pub epoch: u64,
+    pub cumulative: i128,
+}
+
 fn extend_ttl(env: &Env) {
     // Maximum protocol TTL, refreshed on every state-changing call.
     // Entries still expire if nobody touches the vault for the full
@@ -179,19 +192,38 @@ fn store_epoch(env: &Env, snapshot: &Liabilities) {
 /// This is the double-claim cap: a proof from `epoch` can only
 /// ever pay its proven balance minus this sum, no matter how
 /// many newer roots omit, shrink, or repeat the customer.
-fn paid_after(env: &Env, customer_id: u64, epoch: u64, latest_epoch: u64) -> i128 {
-    let mut paid = 0i128;
-    let mut e = epoch + 1;
-    while e <= latest_epoch {
-        let key = DataKey::PaidAt(customer_id, e);
-        let amount: i128 = env.storage().persistent().get(&key).unwrap_or(0);
-        if amount != 0 {
-            extend_persistent(env, &key);
-        }
-        paid += amount;
-        e += 1;
+fn paid_after(env: &Env, customer_id: u64, epoch: u64, _latest_epoch: u64) -> i128 {
+    // O(log payouts), one storage entry: checkpoints hold the
+    // cumulative paid total after each payout epoch, so paid
+    // after `epoch` is the final cumulative minus the cumulative
+    // at the last checkpoint at or before `epoch`. No per-epoch
+    // scan, however many epochs were published since the proof.
+    let key = DataKey::PaidHistory(customer_id);
+    let history: Vec<PaidCheckpoint> = match env.storage().persistent().get(&key) {
+        Some(h) => h,
+        None => return 0,
+    };
+    extend_persistent(env, &key);
+    if history.is_empty() {
+        return 0;
     }
-    paid
+    let total = history.get(history.len() - 1).unwrap().cumulative;
+    let mut lo = 0u32;
+    let mut hi = history.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if history.get(mid).unwrap().epoch <= epoch {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let before = if lo == 0 {
+        0
+    } else {
+        history.get(lo - 1).unwrap().cumulative
+    };
+    total - before
 }
 
 fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
@@ -201,8 +233,25 @@ fn record_paid(env: &Env, customer_id: u64, epoch: u64, amount: i128) {
     extend_persistent(env, &key);
     let total_key = DataKey::PaidTotal(customer_id);
     let paid_total: i128 = env.storage().persistent().get(&total_key).unwrap_or(0);
-    env.storage().persistent().set(&total_key, &(paid_total + amount));
+    let new_total = paid_total + amount;
+    env.storage().persistent().set(&total_key, &new_total);
     extend_persistent(env, &total_key);
+    let history_key = DataKey::PaidHistory(customer_id);
+    let mut history: Vec<PaidCheckpoint> = env
+        .storage()
+        .persistent()
+        .get(&history_key)
+        .unwrap_or_else(|| Vec::new(env));
+    let last = history.len().checked_sub(1).and_then(|i| history.get(i));
+    match last {
+        Some(cp) if cp.epoch == epoch => {
+            let i = history.len() - 1;
+            history.set(i, PaidCheckpoint { epoch, cumulative: new_total });
+        }
+        _ => history.push_back(PaidCheckpoint { epoch, cumulative: new_total }),
+    }
+    env.storage().persistent().set(&history_key, &history);
+    extend_persistent(env, &history_key);
 }
 
 fn credited_of(env: &Env, customer_id: u64) -> i128 {
@@ -1018,6 +1067,9 @@ impl MuxPortVault {
         }
         if customer_id != 0 && env.storage().persistent().has(&DataKey::PaidTotal(customer_id)) {
             extend_persistent(&env, &DataKey::PaidTotal(customer_id));
+        }
+        if customer_id != 0 && env.storage().persistent().has(&DataKey::PaidHistory(customer_id)) {
+            extend_persistent(&env, &DataKey::PaidHistory(customer_id));
         }
         if customer_id != 0
             && paid_epoch != 0
@@ -2063,5 +2115,40 @@ mod test {
         let token_client = token::TokenClient::new(&f.env, &f.asset);
         assert_eq!(token_client.balance(&second), 300_000);
         assert_eq!(token_client.balance(&first), 200_000);
+    }
+    #[test]
+    fn historical_exit_after_many_epochs_stays_capped() {
+        // 500 epochs published after the proof epoch: paid_after
+        // binary-searches payout checkpoints, so exit cost does
+        // not scan every epoch, and the cap still holds exactly.
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let first = Address::generate(&f.env);
+        let second = Address::generate(&f.env);
+        vault.register_payout(&2001, &first);
+        vault.register_payout(&2002, &second);
+        credit_tree(&vault);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        for _ in 0..500 {
+            vault.publish_liabilities(&omission_root(&f.env), &500_000, &1);
+        }
+        assert_eq!(vault.liabilities().unwrap().epoch, 501);
+        let epoch = vault.claim_exit(
+            &300_000, &2002, &300_000, &proof_2002(&f.env),
+            &omission_root(&f.env), &1, &1,
+        );
+        assert_eq!(epoch, 502);
+        assert_eq!(vault.paid_after_epoch(&2002, &1), 300_000);
+        assert_eq!(vault.paid_after_epoch(&2002, &501), 300_000);
+        assert_eq!(vault.paid_after_epoch(&2002, &502), 0);
+        assert_eq!(
+            vault.try_claim_exit(
+                &1, &2002, &300_000, &proof_2002(&f.env),
+                &omission_root(&f.env), &1, &1,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&second), 300_000);
     }
 }

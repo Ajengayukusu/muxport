@@ -67,8 +67,9 @@ not let you override it.
   proof. The omission was detectable by design; treat it as a
   severity one accounting bug.
 - Admin key compromise: pause the vault immediately. Pause
-  blocks withdraw, settle, claim_exit, and registration, so it
-  also blocks customer exit; use it only to stop a drain, then
+  blocks operator operations only: withdraw, settle, publish,
+  and registration. It never blocks claim_exit, so customers
+  can still exit while paused. Use it to stop a drain, then
   rotate to a fresh vault and republish liabilities there.
   Multisig and hardware custody for the admin key are required
   before any real funds.
