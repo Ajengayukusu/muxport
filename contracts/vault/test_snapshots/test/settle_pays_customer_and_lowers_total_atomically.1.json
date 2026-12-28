@@ -80,13 +80,13 @@
               "function_name": "publish_liabilities",
               "args": [
                 {
-                  "bytes": "0707070707070707070707070707070707070707070707070707070707070707"
+                  "bytes": "54db4a1d1534341896bb4812945eb2b8c0540396f0537d865168678cdba99f7d"
                 },
                 {
-                  "i128": "600000"
+                  "i128": "500000"
                 },
                 {
-                  "u32": 3
+                  "u32": 2
                 }
               ]
             }
@@ -108,7 +108,45 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "i128": "250000"
+                  "i128": "200000"
+                },
+                {
+                  "u64": "2001"
+                },
+                {
+                  "i128": "200000"
+                },
+                {
+                  "vec": [
+                    {
+                      "map": [
+                        {
+                          "key": {
+                            "symbol": "sibling_hash"
+                          },
+                          "val": {
+                            "bytes": "709422f028b8fc833e8fa94adaeb05b9e9b6ffe707bdf2d09589662216fb8399"
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "sibling_is_left"
+                          },
+                          "val": {
+                            "bool": false
+                          }
+                        },
+                        {
+                          "key": {
+                            "symbol": "sibling_sum"
+                          },
+                          "val": {
+                            "i128": "300000"
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "bytes": "0808080808080808080808080808080808080808080808080808080808080808"
@@ -139,7 +177,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
                 },
                 {
-                  "i128": "400000"
+                  "i128": "500000"
                 }
               ]
             }
@@ -368,6 +406,14 @@
                           },
                           {
                             "key": {
+                              "symbol": "held"
+                            },
+                            "val": {
+                              "i128": "300000"
+                            }
+                          },
+                          {
+                            "key": {
                               "symbol": "root"
                             },
                             "val": {
@@ -379,7 +425,7 @@
                               "symbol": "total"
                             },
                             "val": {
-                              "i128": "350000"
+                              "i128": "300000"
                             }
                           }
                         ]
@@ -431,7 +477,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "350000"
+                      "i128": "300000"
                     }
                   },
                   {
@@ -483,7 +529,7 @@
                       "symbol": "amount"
                     },
                     "val": {
-                      "i128": "650000"
+                      "i128": "700000"
                     }
                   },
                   {

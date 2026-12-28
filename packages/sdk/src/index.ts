@@ -35,7 +35,7 @@ export const XLM: PooledAsset = {
   code: "XLM",
   issuer: null,
   sacId: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  vaultId: "CC6NOIDWVF7EZVG6U7C64YFN42OXEOW6KMFPXUEIJKQ5GQZNJQBIEZFP",
+  vaultId: "CCIEB7ADLLDHNGB7L3XKWHGW35A3URPKX5HPFO272GZODZYG7ZGWJ4RR",
 };
 
 /** Circle USDC on Stellar testnet, with its own MuxPort vault. */
@@ -43,7 +43,7 @@ export const USDC: PooledAsset = {
   code: "USDC",
   issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   sacId: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  vaultId: "CANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZD4GW",
+  vaultId: "CBPZKA6IVTDLG5QMT2D2NY3DXG3JWY4ETEFOXVYW3C5EMQOX2Y6TB2ZB",
 };
 
 export interface VirtualAccount {
@@ -182,7 +182,9 @@ export class MuxPortClient {
   ): Promise<{ hash: string; ledger: number }> {
     const source = await this.server.getAccount(payer.publicKey());
     const tx = new TransactionBuilder(source, {
-      fee: BASE_FEE,
+      // Inclusion fee above base so testnet surge pricing does not
+      // leave the payment unincluded until it expires.
+      fee: "100000",
       networkPassphrase: Networks.TESTNET,
     })
       .addOperation(
@@ -216,7 +218,7 @@ export class MuxPortClient {
   async liabilities(
     asset: PooledAsset,
     readerPublicKey: string,
-  ): Promise<{ root: string; total: string; count: number; epoch: number } | null> {
+  ): Promise<{ root: string; total: string; count: number; epoch: number; held: string } | null> {
     const source = await this.server.getAccount(readerPublicKey);
     const tx = new TransactionBuilder(source, {
       fee: BASE_FEE,
@@ -229,12 +231,13 @@ export class MuxPortClient {
     if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     const value = sim.result?.retval ? scValToNative(sim.result.retval) : null;
     if (!value) return null;
-    const raw = value as { root: Uint8Array; total: bigint; count: number; epoch: bigint };
+    const raw = value as { root: Uint8Array; total: bigint; count: number; epoch: bigint; held: bigint };
     return {
       root: [...raw.root].map((b) => b.toString(16).padStart(2, "0")).join(""),
       total: raw.total.toString(),
       count: Number(raw.count),
       epoch: Number(raw.epoch),
+      held: raw.held.toString(),
     };
   }
 

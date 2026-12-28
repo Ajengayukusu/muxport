@@ -3,7 +3,104 @@
 All entries are Stellar testnet. Explorer base:
 https://stellar.expert/explorer/testnet/tx/
 
-## Current live vaults, hardened 28 Dec 2026
+## Current live vaults, proof-bound settle and stale-epoch lock, 28 Dec 2026
+
+A second outside review found two more real holes, both verified
+in our own code before fixing. First, settle took recipient,
+amount, and fresh root from the admin with no on-chain check that
+any customer was owed that amount. Second, deposits landing
+after a published epoch looked like surplus against the stale
+total and could be withdrawn before the next epoch.
+
+Fixes, both in the contract and redeployed. Settle now verifies
+the customer Merkle inclusion proof against the previous root
+on chain, using the exact leaf and node preimages from
+src/liabilities.ts, rejects bad proofs with error 10 and amounts
+above the proven customer balance with error 11, and keeps the
+account count fixed. The recipient stays operator named and
+visible in the Settled event with the customer ID, not
+prevented, because virtual accounts have no on-chain payout
+registry. Each epoch now stores the pooled balance snapshot,
+withdraw may only take surplus that existed at epoch time, and
+withdrawing spends the snapshot down, so fresh post-epoch
+deposits stay locked until the next epoch. Contract tests: 19
+passed, including real tree vectors, bad proof rejected, amount
+above proven balance rejected, fresh deposit locked, and settle
+does not unlock a fresh deposit.
+
+- WASM upload tx: 5def2b3b07c04d6c6ec107108fc251ef4cb8082f60845e5abfab2344ee4cb76
+- XLM vault: CCIEB7ADLLDHNGB7L3XKWHGW35A3URPKX5HPFO272GZODZYG7ZGWJ4RR
+  deploy tx d180d27922324adb786288bf559f474fbfd37230dea954337c98cf24bd8397fb,
+  initialize tx 31398d4c685d4faa4e7428a107c05481966fe0945725669a85960d5f29c9aec6
+- USDC vault: CBPZKA6IVTDLG5QMT2D2NY3DXG3JWY4ETEFOXVYW3C5EMQOX2Y6TB2ZB
+  deploy tx 10cb4e6f207c04d6c6ec107108fc251ef4cb8082f60845e5abfab2344ee4cb76,
+  initialize tx 235bfeccc0900cf51e8198636e2f941c308e4712863579f6274a72d4cfe67749
+
+XLM full cycle on the current vault: exact 2 XLM to 2001
+credited tx
+059d86afdf63cdd6f7fc2f0548d368b40418f9f538e58096d3cf40d9bd72dc40,
+duplicate fail closed tx
+cc65e60670db5cc62fda4fe0b95a80a38df70b8e4c5ad890f0a5d0f4d868c6a9,
+duplicate refund tx
+98ea5c228929c442c5d94fc4cb53974f44e0fb10c284c01f6a94c3be7b3d42b6,
+unknown ID 999999 unmatched tx
+2a9ea4db663afdd6acc6fbea670d7f314195f1cdd839ac9f571d1623dfb286ab,
+exact 3 XLM to 2002 credited tx
+e81d46529a9a7d2fecd5ca27ba6c639be8aef44a5e0abf2d38a6a0ce9de232c1,
+liabilities epoch 1 tx
+1a0efedb1bd9c6e170caf8bba18c5656cf1e46b489496df6f4f89ba1f5fc718b,
+5 XLM owed to 2 accounts against 6 XLM pooled, both customers
+included and solvent. Inflate rejected error 7, drain rejected
+error 6. Surplus withdraw 0.5 XLM tx
+ec22395e8e730e2249a5180ee7231b30503bf0f70d8340dcf1d1bcffeb8fbe5d.
+
+Proof-bound settle: settling account 2001 paid 2 XLM out and
+lowered the total 5 to 3 XLM atomically, epoch 2, tx
+22cf93766bc68baf4a296029da66f6c4f5f8f55c7d296021644ee07181e19a67,
+with the inclusion proof verified inside the contract. A fresh
+1 XLM deposit to 2002 then landed after the epoch, tx
+0f8a9491205494315ee01940abd908265ad594fce7c3c22eebf183575860d8c3,
+pooled 4.5 XLM against 3 XLM owed, epoch snapshot held 3.5 XLM,
+withdrawable only the 0.5 XLM epoch surplus. Simulating a
+withdraw of 0.5000001 XLM against the stale total was rejected
+with error 6. Epoch 3 republished including the fresh deposit,
+tx 7eeb33a5704fcbc142c9bc3c14d68ac7f16dbba6ccb426934d9c90b4dbb56713,
+4 XLM owed to 2 accounts against 4.5 XLM pooled, both customers
+included and solvent. Settling 0.1 XLM of account 2002 proven
+4 XLM balance to the operator own address simulated
+successfully, as disclosed: proof bound, amount capped,
+recipient visible, not prevented. The demo attack panel now has
+six buttons: hide, inflate, drain, lower, stale epoch, and
+settle to operator.
+
+USDC full cycle on the current vault, npm run proof:usdc: buy
+tx 0a4b1b6cfb6fca924e4849b79c665f651ed1ce840cb3c83ddbb6279b6e45c802,
+exact 5 USDC to 3001 credited tx
+b14e0f97d0a5d37fdf003b6303142a237e98f0dd528d6123143e5a39b9867aec,
+duplicate fail closed tx
+2bb7eabf410a46e624c332be4759f5e72ee3362d89f8731dbd40adf9a983cb30,
+liabilities epoch 1 tx
+74a8f8b716cb60cd8f33bd4d5deb65637eb84659d3b94677ceed49c8b003e939,
+5 USDC owed to 2 accounts against 10 USDC pooled, inclusion
+true, inflate and drain simulations rejected error 7 and 6.
+Machine readable log: docs/usdc-proof.json.
+
+Current tests: 29 TypeScript tests including seeded property
+tests over 300 randomized deposit storms and settlement payout
+balance subtraction, 5 SDK tests, 19 contract tests, TypeScript
+compiler clean. Total 53 tests.
+
+Honest limits unchanged: testnet only, not audited by a third
+party, no real funds, no pilot partner, custodial by design. An
+operator can still settle a proven balance to an address they
+control, visible on chain in the Settled event with the
+customer ID, and can omit a customer from a new root,
+detectable by that customer. MuxPort proves deposit attribution
+and published solvency with a lock the operator cannot talk
+down, drain against a stale epoch, or settle beyond a proven
+balance, not trustlessness.
+
+## Previous live vaults, hardened 28 Dec 2026, superseded below
 
 An outside review found two real contract holes, both verified in
 our own code before fixing: initialize did not require the admin

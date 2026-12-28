@@ -3,6 +3,7 @@
 //
 // Run: npm run proof
 
+import { writeFileSync } from "node:fs";
 import { MuxPort } from "../src/sdk.js";
 
 const muxport = new MuxPort();
@@ -64,6 +65,56 @@ log.attackDrain = await muxport.attackDrainBelowLiabilities();
 
 const withdraw = await muxport.withdraw(muxport.config.payerPublic, 5_000_000n);
 log.withdraw = { hash: withdraw.hash, ledger: withdraw.ledger };
+
+// Settle account 2001 in full. The contract verifies the customer
+// inclusion proof against the published root on chain before the
+// total falls.
+const settle = await muxport.settleCustomer(
+  account.muxedId,
+  muxport.config.payerPublic,
+  20_000_000n,
+);
+log.settle = settle;
+log.balanceAfterSettleStroops = muxport.getBalance(account.muxedId).toString();
+
+// Fresh deposit after the settle epoch. Against the stale total it
+// looks like surplus, but the epoch snapshot locks it: simulating
+// a withdraw one stroop above the epoch surplus must reject.
+muxport.expectPayment(second.muxedId, 10_000_000n, 3600);
+const fresh = await muxport.pay(second.muxedId, 10_000_000n);
+log.freshDepositAfterEpoch = { hash: fresh.hash, ledger: fresh.ledger };
+log.attackStaleEpoch = await muxport.attackStaleEpochWithdraw();
+
+// Republish so the fresh deposit enters the root, then verify.
+const republished = await muxport.publishLiabilities();
+log.republished = republished;
+log.verifyFirstAfter = await muxport.verifyMyBalance(account.muxedId);
+log.verifySecondAfter = await muxport.verifyMyBalance(second.muxedId);
+
+// Honest limit: settling a proven balance to the operator own
+// address simulates successfully. Recipient is visible, not bound.
+log.attackSettleToSelf = await muxport.attackSettleToSelf(second.muxedId, 1_000_000n);
 log.vaultBalanceStroops = (await muxport.vaultBalance()).toString();
+
+const tree = muxport.liabilitiesTree();
+writeFileSync(
+  new URL("../docs/liabilities-proof.json", import.meta.url),
+  JSON.stringify(
+    {
+      epoch: republished.epoch,
+      txHash: republished.hash,
+      root: tree.root,
+      total: tree.total,
+      count: tree.count,
+      leaves: muxport.engine.state.accounts.map((a) => ({
+        muxedId: a.muxedId,
+        balance: muxport.getBalance(a.muxedId).toString(),
+      })),
+      proofs: tree.proofs,
+    },
+    null,
+    2,
+  ) + "\n",
+);
 
 console.log(JSON.stringify(log, null, 2));

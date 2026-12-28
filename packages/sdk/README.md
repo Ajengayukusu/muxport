@@ -47,7 +47,7 @@ const result = reconcile(expectation, {
 console.log(result.outcome); // credited
 
 const published = await client.liabilities(USDC, "<any funded testnet G address>");
-console.log(published); // root, total, count, epoch read from chain
+console.log(published); // root, total, count, epoch, held snapshot read from chain
 ```
 
 Run the bundled example and tests:

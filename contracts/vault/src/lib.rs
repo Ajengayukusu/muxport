@@ -26,7 +26,8 @@
 //! so the cheat is detectable by the victim instead of invisible.
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Bytes,
+    BytesN, Env, Vec,
 };
 
 #[contracterror]
@@ -42,6 +43,8 @@ pub enum VaultError {
     LiabilitiesExceedBalance = 7,
     LiabilitiesDecrease = 8,
     NoLiabilities = 9,
+    InvalidProof = 10,
+    ExceedsCustomerBalance = 11,
 }
 
 #[contracttype]
@@ -65,6 +68,26 @@ pub struct Liabilities {
     pub count: u32,
     /// Publication counter, starting at 1.
     pub epoch: u64,
+    /// Pooled balance snapshot when this epoch was published (for
+    /// settle, the previous snapshot minus the settled amount).
+    /// Withdraw may only take surplus that existed at epoch time,
+    /// so a deposit landing after the epoch is locked until the
+    /// next epoch accounts for it. Without this, fresh customer
+    /// money would look like surplus against a stale total.
+    pub held: i128,
+}
+
+/// One Merkle sum proof step, matching the off-chain tree in
+/// src/liabilities.ts exactly: leaf preimage
+/// "muxport-leaf:{id}:{balance}", node preimage
+/// "muxport-node:{leftHashHex}:{leftSum}:{rightHashHex}:{rightSum}",
+/// SHA-256 throughout.
+#[contracttype]
+#[derive(Clone)]
+pub struct ProofStep {
+    pub sibling_hash: BytesN<32>,
+    pub sibling_sum: i128,
+    pub sibling_is_left: bool,
 }
 
 fn extend_ttl(env: &Env) {
@@ -121,6 +144,8 @@ pub struct LiabilitiesPublished {
 pub struct Settled {
     #[topic]
     pub to: Address,
+    #[topic]
+    pub customer_id: u64,
     pub amount: i128,
     pub epoch: u64,
     pub total: i128,
@@ -136,6 +161,111 @@ pub struct Pause {
 pub struct Unpause {
     #[topic]
     pub admin: Address,
+}
+
+fn push_decimal_u64(out: &mut Bytes, mut value: u64) {
+    let mut digits = [0u8; 20];
+    let mut n = 0usize;
+    loop {
+        digits[n] = b'0' + (value % 10) as u8;
+        n += 1;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push_back(digits[n]);
+    }
+}
+
+fn push_decimal_i128(out: &mut Bytes, value: i128) {
+    // Callers validate non-negative before hashing.
+    let mut rest = value as u128;
+    let mut digits = [0u8; 39];
+    let mut n = 0usize;
+    loop {
+        digits[n] = b'0' + (rest % 10) as u8;
+        n += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push_back(digits[n]);
+    }
+}
+
+fn push_hex(out: &mut Bytes, hash: &BytesN<32>) {
+    for byte in hash.to_array() {
+        for nibble in [byte >> 4, byte & 0x0f] {
+            out.push_back(if nibble < 10 {
+                b'0' + nibble
+            } else {
+                b'a' + nibble - 10
+            });
+        }
+    }
+}
+
+fn leaf_hash(env: &Env, customer_id: u64, balance: i128) -> BytesN<32> {
+    let mut preimage = Bytes::from_slice(env, b"muxport-leaf:");
+    push_decimal_u64(&mut preimage, customer_id);
+    preimage.push_back(b':');
+    push_decimal_i128(&mut preimage, balance);
+    env.crypto().sha256(&preimage).into()
+}
+
+fn node_hash(
+    env: &Env,
+    left_hash: &BytesN<32>,
+    left_sum: i128,
+    right_hash: &BytesN<32>,
+    right_sum: i128,
+) -> BytesN<32> {
+    let mut preimage = Bytes::from_slice(env, b"muxport-node:");
+    push_hex(&mut preimage, left_hash);
+    preimage.push_back(b':');
+    push_decimal_i128(&mut preimage, left_sum);
+    preimage.push_back(b':');
+    push_hex(&mut preimage, right_hash);
+    preimage.push_back(b':');
+    push_decimal_i128(&mut preimage, right_sum);
+    env.crypto().sha256(&preimage).into()
+}
+
+/// Verify a customer balance is inside the published root and that
+/// the proof sums to the published total. This is the same check a
+/// customer runs off chain, enforced by the contract before any
+/// settle payout lowers the total.
+fn verify_inclusion(
+    env: &Env,
+    customer_id: u64,
+    balance: i128,
+    proof: &Vec<ProofStep>,
+    root: &BytesN<32>,
+    total: i128,
+) -> bool {
+    if balance < 0 || proof.len() > 64 {
+        return false;
+    }
+    let mut hash = leaf_hash(env, customer_id, balance);
+    let mut sum = balance;
+    for step in proof.iter() {
+        if step.sibling_sum < 0 {
+            return false;
+        }
+        hash = if step.sibling_is_left {
+            node_hash(env, &step.sibling_hash, step.sibling_sum, &hash, sum)
+        } else {
+            node_hash(env, &hash, sum, &step.sibling_hash, step.sibling_sum)
+        };
+        sum += step.sibling_sum;
+    }
+    &hash == root && sum == total
 }
 
 #[contract]
@@ -204,11 +334,29 @@ impl MuxPortVault {
         // pooled balance atomically. Publishing a lower total by
         // itself is rejected, so the lock cannot be talked down.
         if let Some(liabilities) = Self::liabilities(env.clone()) {
-            if held - amount < liabilities.total {
+            // Only surplus that already existed when the epoch was
+            // published may leave. Balance growth after the epoch
+            // (a fresh customer deposit not yet in any root) stays
+            // locked until the next epoch accounts for it, so a
+            // stale total can never make new customer money look
+            // like operator surplus.
+            let epoch_surplus = liabilities.held - liabilities.total;
+            let current_surplus = held - liabilities.total;
+            let withdrawable = epoch_surplus.min(current_surplus);
+            if amount > withdrawable {
                 return Err(VaultError::SolvencyBreach);
             }
         }
         client.transfer(&env.current_contract_address(), &to, &amount);
+        // Spend down the epoch snapshot too, so the same epoch
+        // surplus cannot be withdrawn twice while fresh deposits
+        // keep the pooled balance looking high.
+        if let Some(mut liabilities) = Self::liabilities(env.clone()) {
+            liabilities.held -= amount;
+            env.storage()
+                .instance()
+                .set(&DataKey::Liabilities, &liabilities);
+        }
         extend_ttl(&env);
         Withdraw { to, amount }.publish(&env);
         Ok(())
@@ -251,6 +399,7 @@ impl MuxPortVault {
             total,
             count,
             epoch,
+            held,
         };
         env.storage()
             .instance()
@@ -269,12 +418,28 @@ impl MuxPortVault {
     /// Pay a customer what they are owed and lower the published
     /// total by exactly that amount, atomically, with the fresh
     /// root over the remaining balances. This is the only way the
-    /// liabilities total can decrease, and the recipient and amount
-    /// land on chain in the Settled event. Admin only.
+    /// liabilities total can decrease.
+    ///
+    /// The payout is bound to the published proof: the contract
+    /// verifies the customer inclusion proof against the previous
+    /// root on chain and rejects any amount above the proven
+    /// customer balance, so the operator cannot settle money that
+    /// no customer in the tree is owed. The account count cannot
+    /// change here, so a settle cannot quietly drop accounts from
+    /// the tree. What stays unbound, honestly: the recipient
+    /// address. Virtual accounts have no on-chain payout registry,
+    /// so the operator names the recipient and a settle to an
+    /// operator address is visible in the Settled event with the
+    /// customer ID, not prevented. The fresh root transition is
+    /// likewise checked by customers against their proofs, not
+    /// recomputed by the contract. Admin only.
     pub fn settle(
         env: Env,
         to: Address,
         amount: i128,
+        customer_id: u64,
+        customer_balance: i128,
+        proof: Vec<ProofStep>,
         root: BytesN<32>,
         count: u32,
     ) -> Result<u64, VaultError> {
@@ -289,6 +454,22 @@ impl MuxPortVault {
         let previous = Self::liabilities(env.clone()).ok_or(VaultError::NoLiabilities)?;
         if amount > previous.total {
             return Err(VaultError::LiabilitiesDecrease);
+        }
+        if count != previous.count {
+            return Err(VaultError::InvalidProof);
+        }
+        if !verify_inclusion(
+            &env,
+            customer_id,
+            customer_balance,
+            &proof,
+            &previous.root,
+            previous.total,
+        ) {
+            return Err(VaultError::InvalidProof);
+        }
+        if amount > customer_balance {
+            return Err(VaultError::ExceedsCustomerBalance);
         }
         let asset = asset(&env)?;
         let client = token::TokenClient::new(&env, &asset);
@@ -306,11 +487,15 @@ impl MuxPortVault {
                 total,
                 count,
                 epoch,
+                // Preserve the epoch surplus exactly: settle must
+                // not unlock deposits that landed after the epoch.
+                held: previous.held - amount,
             },
         );
         extend_ttl(&env);
         Settled {
             to,
+            customer_id,
             amount,
             epoch,
             total,
@@ -559,26 +744,127 @@ mod test {
         assert_eq!(vault.liabilities().unwrap().total, 700_000);
     }
 
+    fn hex32(env: &Env, hex: &str) -> BytesN<32> {
+        let mut bytes = [0u8; 32];
+        for i in 0..32 {
+            bytes[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap();
+        }
+        BytesN::from_array(env, &bytes)
+    }
+
+    // Real tree vectors from src/liabilities.ts: leaves
+    // 2001 -> 200_000 and 2002 -> 300_000, total 500_000.
+    fn tree_root(env: &Env) -> BytesN<32> {
+        hex32(
+            env,
+            "54db4a1d1534341896bb4812945eb2b8c0540396f0537d865168678cdba99f7d",
+        )
+    }
+
+    fn proof_2001(env: &Env) -> Vec<ProofStep> {
+        let mut proof = Vec::new(env);
+        proof.push_back(ProofStep {
+            sibling_hash: hex32(
+                env,
+                "709422f028b8fc833e8fa94adaeb05b9e9b6ffe707bdf2d09589662216fb8399",
+            ),
+            sibling_sum: 300_000,
+            sibling_is_left: false,
+        });
+        proof
+    }
+
     #[test]
     fn settle_pays_customer_and_lowers_total_atomically() {
         let f = setup();
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
-        vault.publish_liabilities(&root(7, &f.env), &600_000, &3);
-        let epoch = vault.settle(&customer, &250_000, &root(8, &f.env), &2);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        let epoch = vault.settle(
+            &customer,
+            &200_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &root(8, &f.env),
+            &2,
+        );
         assert_eq!(epoch, 2);
-        assert_eq!(vault.balance(), 750_000);
+        assert_eq!(vault.balance(), 800_000);
         let token_client = token::TokenClient::new(&f.env, &f.asset);
-        assert_eq!(token_client.balance(&customer), 250_000);
+        assert_eq!(token_client.balance(&customer), 200_000);
         let snapshot = vault.liabilities().unwrap();
-        assert_eq!(snapshot.total, 350_000);
+        assert_eq!(snapshot.total, 300_000);
         assert_eq!(snapshot.count, 2);
-        // The solvency lock now guards the new total.
-        vault.withdraw(&customer, &400_000);
+        // Epoch surplus was 500_000 and stays exactly that.
+        assert_eq!(snapshot.held - snapshot.total, 500_000);
+        vault.withdraw(&customer, &500_000);
         assert_eq!(
             vault.try_withdraw(&customer, &1),
             Err(Ok(VaultError::SolvencyBreach))
         );
+    }
+
+    #[test]
+    fn settle_with_bad_proof_or_above_proven_balance_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // Wrong customer balance: leaf does not fold to the root.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &10,
+                &2001,
+                &199_999,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::InvalidProof))
+        );
+        // Customer not in the tree at all.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &10,
+                &9999,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::InvalidProof))
+        );
+        // Valid proof, amount above the proven balance.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &200_001,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        // Count cannot change inside settle.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &10,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &1,
+            ),
+            Err(Ok(VaultError::InvalidProof))
+        );
+        assert_eq!(vault.balance(), 1_000_000);
+        assert_eq!(vault.liabilities().unwrap().total, 500_000);
     }
 
     #[test]
@@ -587,20 +873,101 @@ mod test {
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
         assert_eq!(
-            vault.try_settle(&customer, &10, &root(1, &f.env), &1),
+            vault.try_settle(
+                &customer,
+                &10,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(1, &f.env),
+                &2,
+            ),
             Err(Ok(VaultError::NoLiabilities))
         );
-        vault.publish_liabilities(&root(7, &f.env), &600_000, &3);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         assert_eq!(
-            vault.try_settle(&customer, &600_001, &root(8, &f.env), &2),
+            vault.try_settle(
+                &customer,
+                &500_001,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
             Err(Ok(VaultError::LiabilitiesDecrease))
         );
         assert_eq!(
-            vault.try_settle(&customer, &0, &root(8, &f.env), &2),
+            vault.try_settle(
+                &customer,
+                &0,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
             Err(Ok(VaultError::InvalidAmount))
         );
         assert_eq!(vault.balance(), 1_000_000);
-        assert_eq!(vault.liabilities().unwrap().total, 600_000);
+        assert_eq!(vault.liabilities().unwrap().total, 500_000);
+    }
+
+    #[test]
+    fn fresh_deposit_after_epoch_locked_until_next_epoch() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let operator = Address::generate(&f.env);
+        // Epoch: held 1_000_000, total 600_000, surplus 400_000.
+        vault.publish_liabilities(&root(9, &f.env), &600_000, &3);
+        // A fresh customer deposit lands after the epoch.
+        StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &100_000);
+        assert_eq!(vault.balance(), 1_100_000);
+        // The stale total makes 500_000 look like surplus, but only
+        // the 400_000 that existed at epoch time may leave.
+        assert_eq!(
+            vault.try_withdraw(&operator, &400_001),
+            Err(Ok(VaultError::SolvencyBreach))
+        );
+        vault.withdraw(&operator, &400_000);
+        assert_eq!(vault.balance(), 700_000);
+        assert_eq!(
+            vault.try_withdraw(&operator, &1),
+            Err(Ok(VaultError::SolvencyBreach))
+        );
+        // Next epoch accounts for the fresh deposit: total rises to
+        // 700_000 and the pooled balance is fully locked behind it.
+        vault.publish_liabilities(&root(10, &f.env), &700_000, &4);
+        assert_eq!(
+            vault.try_withdraw(&operator, &1),
+            Err(Ok(VaultError::SolvencyBreach))
+        );
+    }
+
+    #[test]
+    fn settle_does_not_unlock_fresh_deposit() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &100_000);
+        vault.settle(
+            &customer,
+            &200_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &root(8, &f.env),
+            &2,
+        );
+        // Pooled 900_000, total 300_000, epoch surplus still
+        // 500_000. The fresh 100_000 stays locked.
+        assert_eq!(
+            vault.try_withdraw(&customer, &500_001),
+            Err(Ok(VaultError::SolvencyBreach))
+        );
+        vault.withdraw(&customer, &500_000);
+        assert_eq!(vault.balance(), 400_000);
     }
 
     #[test]

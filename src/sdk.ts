@@ -23,7 +23,9 @@ import {
   payVirtualAccount,
   publishLiabilities,
   readLiabilities,
+  settleLiabilities,
   simulatePublishLiabilities,
+  simulateSettle,
   simulateWithdraw,
   vaultBalanceAs,
   vaultWithdraw,
@@ -219,6 +221,122 @@ export class MuxPort {
     };
     this.save();
     return { ...result, root: tree.root, total: tree.total, count: tree.count, epoch: onChain?.epoch ?? null };
+  }
+
+  /**
+   * Settle a customer payout bound to the published proof. The
+   * contract verifies this customer inclusion proof against the
+   * published root on chain and rejects amounts above the proven
+   * balance. The recipient is operator named and visible in the
+   * Settled event with the customer ID.
+   */
+  async settleCustomer(muxedId: string, to: string, amountStroops: bigint) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const tree = this.liabilitiesTree();
+    if (tree.root !== onChain.root || tree.total !== onChain.total) {
+      throw new Error("local tree does not match published epoch, publish first");
+    }
+    const balance = this.engine.balanceOf(muxedId);
+    if (amountStroops > balance) throw new Error("amount exceeds virtual balance");
+    const proof = tree.proofs[muxedId] ?? [];
+    const remaining = buildLiabilities(
+      this.engine.state.accounts.map((a) => ({
+        muxedId: a.muxedId,
+        balance: (
+          this.engine.balanceOf(a.muxedId) -
+          (a.muxedId === muxedId ? amountStroops : 0n)
+        ).toString(),
+      })),
+    );
+    const result = await settleLiabilities(
+      this.admin,
+      this.config.vaultId,
+      to,
+      amountStroops,
+      muxedId,
+      balance,
+      proof,
+      remaining.root,
+      remaining.count,
+    );
+    const after = await readLiabilities(this.admin, this.config.vaultId);
+    this.engine.recordSettlement({
+      muxedId,
+      amount: amountStroops.toString(),
+      to,
+      txHash: result.hash,
+      epoch: after?.epoch ?? onChain.epoch + 1,
+      settledAt: new Date().toISOString(),
+    });
+    this.engine.state.liabilities = {
+      root: remaining.root,
+      total: remaining.total,
+      count: remaining.count,
+      epoch: after?.epoch ?? onChain.epoch + 1,
+      txHash: result.hash,
+      publishedAt: new Date().toISOString(),
+    };
+    this.save();
+    return { ...result, epoch: after?.epoch ?? null, total: remaining.total, root: remaining.root };
+  }
+
+  /**
+   * Attack: fresh deposit after the epoch, operator withdraws it
+   * against the stale total. Simulated: withdrawable is only the
+   * surplus that existed at epoch time, one stroop above that
+   * must reject.
+   */
+  async attackStaleEpochWithdraw() {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const pooled = await this.vaultBalance();
+    const epochSurplus = BigInt(onChain.held) - BigInt(onChain.total);
+    const currentSurplus = pooled - BigInt(onChain.total);
+    const withdrawable = epochSurplus < currentSurplus ? epochSurplus : currentSurplus;
+    const attempt = withdrawable + 1n;
+    const sim = await simulateWithdraw(this.admin, this.config.vaultId, this.config.payerPublic, attempt);
+    return {
+      vaultBalance: pooled.toString(),
+      liabilitiesTotal: onChain.total,
+      heldAtEpoch: onChain.held,
+      withdrawable: withdrawable.toString(),
+      attemptedWithdraw: attempt.toString(),
+      rejected: sim.rejected,
+      error: sim.error ?? null,
+    };
+  }
+
+  /**
+   * Honest limit check: settle a proven customer balance to the
+   * operator own address. Simulation succeeds because the
+   * recipient is not bound on chain, but the amount is capped by
+   * the proven balance and the customer ID lands in the event.
+   */
+  async attackSettleToSelf(muxedId: string, amountStroops: bigint) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const tree = this.liabilitiesTree();
+    const balance = this.engine.balanceOf(muxedId);
+    const sim = await simulateSettle(
+      this.admin,
+      this.config.vaultId,
+      this.config.adminPublic,
+      amountStroops,
+      muxedId,
+      balance,
+      tree.proofs[muxedId] ?? [],
+      tree.root,
+      tree.count,
+    );
+    return {
+      muxedId,
+      provenBalance: balance.toString(),
+      attemptedAmount: amountStroops.toString(),
+      recipient: this.config.adminPublic,
+      simulationRejected: sim.rejected,
+      error: sim.error ?? null,
+    };
   }
 
   /**

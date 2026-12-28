@@ -23,8 +23,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const VAULT = "CC6NOIDWVF7EZVG6U7C64YFN42OXEOW6KMFPXUEIJKQ5GQZNJQBIEZFP";
-const USDC_VAULT = "CANEAZT6RZ6SEF44RVUPY4C24G23AQMPLAZXBO574UTEIHBR4GZZD4GW";
+const VAULT = "CCIEB7ADLLDHNGB7L3XKWHGW35A3URPKX5HPFO272GZODZYG7ZGWJ4RR";
+const USDC_VAULT = "CBPZKA6IVTDLG5QMT2D2NY3DXG3JWY4ETEFOXVYW3C5EMQOX2Y6TB2ZB";
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 // Operator admin public key. Simulations need no secret and no
 // signature, so the judge browser can ask the contract itself
@@ -86,6 +86,8 @@ function updateButtons() {
   ($("attack-hide") as HTMLButtonElement).disabled = false;
   ($("attack-inflate") as HTMLButtonElement).disabled = false;
   ($("attack-drain") as HTMLButtonElement).disabled = false;
+  ($("attack-stale") as HTMLButtonElement).disabled = false;
+  ($("attack-settle-self") as HTMLButtonElement).disabled = false;
   ($("verify-usdc") as HTMLButtonElement).disabled = false;
 }
 
@@ -105,7 +107,7 @@ async function invoke(method: string, args: ReturnType<typeof nativeToScVal>[], 
   if (!payer) throw new Error("create your testnet payer first");
   const server = new rpc.Server(RPC_URL);
   const account = await server.getAccount(payer.publicKey());
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE })
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(120)
     .build();
@@ -129,7 +131,7 @@ async function invoke(method: string, args: ReturnType<typeof nativeToScVal>[], 
 async function simulate(method: string, contractId = VAULT): Promise<unknown> {
   const server = new rpc.Server(RPC_URL);
   const account = await server.getAccount(payer?.publicKey() ?? ADMIN_PUBLIC);
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE })
     .addOperation(new Contract(contractId).call(method))
     .setTimeout(60)
     .build();
@@ -378,7 +380,7 @@ async function simulateCall(
 ): Promise<{ ok: boolean; value?: unknown; error?: string }> {
   const server = new rpc.Server(RPC_URL);
   const account = await server.getAccount(sourcePublic);
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+  const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE })
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(60)
     .build();
@@ -523,10 +525,87 @@ $("attack-lower").onclick = () =>
     addRow(
       sim.ok ? "check" : "rejected",
       sim.ok ? "partial" : "duplicate",
-      `Operator attack, simulated against the vault contract as the admin account, nothing sent: publish a total one stroop lower, ${xlm(attempted)} instead of ${xlm(BigInt(String(published.total)))}, without paying any customer. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""} The total only falls through settle, which pays a named recipient the same amount in the same transaction.`,
+      `Operator attack, simulated against the vault contract as the admin account, nothing sent: publish a total one stroop lower, ${xlm(attempted)} instead of ${xlm(BigInt(String(published.total)))}, without paying any customer. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""} The total only falls through settle, which verifies the customer inclusion proof on chain, caps the amount at the proven balance, and pays the named recipient in the same transaction.`,
     );
     setStatus(
       `Lower attack rejected by the contract in simulation. The operator cannot talk the solvency lock down. No transaction was sent.`,
+    );
+  });
+
+
+$("attack-stale").onclick = () =>
+  busy("Withdrawing against a stale epoch.", async () => {
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint; held: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const pooled = await refreshPooledBalance();
+    const epochSurplus = BigInt(String(published.held)) - BigInt(String(published.total));
+    const currentSurplus = pooled - BigInt(String(published.total));
+    const withdrawable = epochSurplus < currentSurplus ? epochSurplus : currentSurplus;
+    const attempted = withdrawable + 1n;
+    const sim = await simulateCall(
+      "withdraw",
+      [new Address(ADMIN_PUBLIC).toScVal(), nativeToScVal(attempted, { type: "i128" })],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Operator attack, simulated against the vault contract as the admin account, nothing sent: epoch ${published.epoch} snapshot held ${xlm(BigInt(String(published.held)))} against ${xlm(BigInt(String(published.total)))} owed, pooled now ${xlm(pooled)}. Only the ${xlm(withdrawable)} surplus that existed at epoch time may leave, deposits after the epoch stay locked until the next epoch. Withdraw ${xlm(attempted)} rejected: ${!sim.ok}. ${sim.error ?? ""}`,
+    );
+    setStatus(
+      `Stale epoch attack rejected in simulation. Fresh deposits cannot be withdrawn against an old total. No transaction was sent.`,
+    );
+  });
+
+$("attack-settle-self").onclick = () =>
+  busy("Settling to the operator address.", async () => {
+    const published = (await simulate("liabilities")) as {
+      root: Uint8Array; total: bigint; count: number; epoch: bigint; held: bigint;
+    } | null;
+    if (!published) throw new Error("no liabilities root on chain");
+    const proofDoc = await (await fetch("liabilities-proof.json")).json();
+    const leaf = proofDoc.leaves.find((l: Leaf) => l.muxedId === "2002")!;
+    const proof = (proofDoc.proofs["2002"] as ProofStep[]).map((step) =>
+      xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_hash"),
+          val: xdr.ScVal.scvBytes(hexToBytes(step.siblingHash)),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_is_left"),
+          val: xdr.ScVal.scvBool(step.side === "left"),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_sum"),
+          val: nativeToScVal(BigInt(step.siblingSum), { type: "i128" }),
+        }),
+      ]),
+    );
+    const rootHex = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const sim = await simulateCall(
+      "settle",
+      [
+        new Address(ADMIN_PUBLIC).toScVal(),
+        nativeToScVal(1_000_000n, { type: "i128" }),
+        nativeToScVal(2002n, { type: "u64" }),
+        nativeToScVal(BigInt(leaf.balance), { type: "i128" }),
+        xdr.ScVal.scvVec(proof),
+        nativeToScVal(hexToBytes(rootHex), { type: "bytes" }),
+        nativeToScVal(Number(published.count), { type: "u32" }),
+      ],
+      VAULT,
+      ADMIN_PUBLIC,
+    );
+    addRow(
+      sim.ok ? "visible" : "check",
+      sim.ok ? "partial" : "duplicate",
+      `Honest limit, simulated as the admin account, nothing sent: settle 0.1 XLM of account 2002 proven ${xlm(BigInt(leaf.balance))} balance to the operator own address. The contract verifies the inclusion proof on chain and caps the amount at the proven balance, and the Settled event would carry customer ID 2002 and the recipient. Simulation accepted: ${sim.ok}. The recipient is visible on chain, not prevented. Virtual accounts have no on-chain payout registry, and MuxPort does not claim otherwise.`,
+    );
+    setStatus(
+      `Settle to operator simulation accepted, as disclosed. Proof bound and amount capped, recipient visible, not prevented. No transaction was sent.`,
     );
   });
 

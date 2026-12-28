@@ -126,3 +126,29 @@ test("recompute from events reproduces the ledger", () => {
     s.deposits.map((d) => `${d.outcome}:${d.creditedAmount}:${d.refundAmount}`);
   assert.deepEqual(outcomes(recomputed), outcomes(engine.state));
 });
+
+test("settlement payout subtracts from virtual balance and cannot exceed it", () => {
+  const { engine, account } = setup();
+  engine.expectPayment(account.muxedId, 20_000_000n, 3600);
+  engine.applyDeposit(deposit({ amount: "20000000" }));
+  assert.equal(engine.balanceOf(account.muxedId), 20_000_000n);
+  engine.recordSettlement({
+    muxedId: account.muxedId,
+    amount: "20000000",
+    to: "GRECIPIENT",
+    txHash: "settletx",
+    epoch: 2,
+    settledAt: "2026-12-28T00:00:00.000Z",
+  });
+  assert.equal(engine.balanceOf(account.muxedId), 0n);
+  assert.throws(() =>
+    engine.recordSettlement({
+      muxedId: account.muxedId,
+      amount: "1",
+      to: "GRECIPIENT",
+      txHash: "again",
+      epoch: 3,
+      settledAt: "2026-12-28T00:00:00.000Z",
+    }),
+  );
+});

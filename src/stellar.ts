@@ -16,6 +16,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  xdr,
 } from "@stellar/stellar-sdk";
 import type { DepositEvent } from "./engine.js";
 
@@ -72,7 +73,7 @@ async function submitAndWait(
     throw new Error(`sendTransaction failed: ${JSON.stringify(sent.errorResult)}`);
   }
   const hash = sent.hash;
-  for (let attempt = 0; attempt < 60; attempt++) {
+  for (let attempt = 0; attempt < 180; attempt++) {
     const result = await server.getTransaction(hash);
     if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) {
       return { hash, ledger: result.ledger, events: [] };
@@ -82,7 +83,7 @@ async function submitAndWait(
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(`transaction ${hash} not confirmed in 60 seconds`);
+  throw new Error(`transaction ${hash} not confirmed in 180 seconds`);
 }
 
 async function invokeContract(
@@ -95,11 +96,14 @@ async function invokeContract(
   const account = await server.getAccount(source.publicKey());
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    // Inclusion fee well above base: testnet surge pricing can
+    // otherwise leave a prepared transaction unincluded until it
+    // expires. Still a fraction of a cent on testnet.
+    fee: "200000",
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(contract.call(method, ...args))
-    .setTimeout(120)
+    .setTimeout(300)
     .build();
   const prepared = await server.prepareTransaction(tx);
   prepared.sign(source);
@@ -144,6 +148,37 @@ export interface OnChainLiabilities {
   total: string;
   count: number;
   epoch: number;
+  /** Pooled balance snapshot at epoch time. Withdraw may only
+   * take surplus that existed then, so fresh deposits after the
+   * epoch stay locked until the next epoch. */
+  held: string;
+}
+
+export interface ContractProofStep {
+  siblingHash: string;
+  siblingSum: string;
+  side: "left" | "right";
+}
+
+function proofToScVal(proof: ContractProofStep[]) {
+  return xdr.ScVal.scvVec(
+    proof.map((step) =>
+      xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_hash"),
+          val: xdr.ScVal.scvBytes(Buffer.from(step.siblingHash, "hex")),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_is_left"),
+          val: xdr.ScVal.scvBool(step.side === "left"),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol("sibling_sum"),
+          val: nativeToScVal(BigInt(step.siblingSum), { type: "i128" }),
+        }),
+      ]),
+    ),
+  );
 }
 
 async function simulateContract(
@@ -186,25 +221,58 @@ export async function publishLiabilities(
 }
 
 /**
- * Settle a customer payout: the contract pays the recipient and
- * lowers the published liabilities total by the same amount in one
- * transaction, storing the fresh root over remaining balances.
- * This is the only way the total can decrease.
+ * Settle a customer payout bound to the published proof: the
+ * contract verifies the customer inclusion proof against the
+ * previous root on chain, rejects amounts above the proven
+ * customer balance, pays the recipient, and lowers the total by
+ * the same amount atomically. The recipient address itself is
+ * operator named and lands in the Settled event with the
+ * customer ID, visible rather than prevented.
  */
 export async function settleLiabilities(
   admin: Keypair,
   vaultContractId: string,
   to: string,
   amountStroops: bigint,
+  customerId: string,
+  customerBalanceStroops: bigint,
+  proof: ContractProofStep[],
   rootHex: string,
   count: number,
 ): Promise<{ hash: string; ledger: number }> {
   return invokeContract(admin, vaultContractId, "settle", [
     new Address(to).toScVal(),
     nativeToScVal(amountStroops, { type: "i128" }),
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    nativeToScVal(customerBalanceStroops, { type: "i128" }),
+    proofToScVal(proof),
     nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
     nativeToScVal(count, { type: "u32" }),
   ]);
+}
+
+/** Simulate a settle without sending it, for the attack panel. */
+export async function simulateSettle(
+  admin: Keypair,
+  vaultContractId: string,
+  to: string,
+  amountStroops: bigint,
+  customerId: string,
+  customerBalanceStroops: bigint,
+  proof: ContractProofStep[],
+  rootHex: string,
+  count: number,
+): Promise<{ rejected: boolean; error?: string }> {
+  const sim = await simulateContract(admin, vaultContractId, "settle", [
+    new Address(to).toScVal(),
+    nativeToScVal(amountStroops, { type: "i128" }),
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    nativeToScVal(customerBalanceStroops, { type: "i128" }),
+    proofToScVal(proof),
+    nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
+    nativeToScVal(count, { type: "u32" }),
+  ]);
+  return { rejected: !sim.ok, error: sim.error };
 }
 
 /** Read the published liabilities snapshot from the contract. */
@@ -220,12 +288,14 @@ export async function readLiabilities(
     total: bigint;
     count: number;
     epoch: bigint;
+    held: bigint;
   };
   return {
     root: Buffer.from(raw.root).toString("hex"),
     total: raw.total.toString(),
     count: Number(raw.count),
     epoch: Number(raw.epoch),
+    held: raw.held.toString(),
   };
 }
 

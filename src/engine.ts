@@ -89,6 +89,17 @@ export interface Receipt {
   signerPublicKey: string;
 }
 
+export interface SettlementRecord {
+  muxedId: string;
+  /** Amount paid out in stroops, decimal string. */
+  amount: string;
+  /** Recipient address named by the operator, visible on chain. */
+  to: string;
+  txHash: string;
+  epoch: number;
+  settledAt: string;
+}
+
 export interface PublishedLiabilities {
   root: string;
   total: string;
@@ -103,6 +114,8 @@ export interface LedgerState {
   expectations: Expectation[];
   deposits: DepositRecord[];
   receipts: Receipt[];
+  /** Customer payouts settled on chain, subtracted from balances. */
+  settlements?: SettlementRecord[];
   /** Next muxed ID to hand out, decimal string. */
   nextMuxedId: string;
   /** Latest proof of liabilities snapshot published on chain. */
@@ -115,6 +128,7 @@ export function emptyState(firstMuxedId = "2001"): LedgerState {
     expectations: [],
     deposits: [],
     receipts: [],
+    settlements: [],
     nextMuxedId: firstMuxedId,
   };
 }
@@ -129,12 +143,20 @@ export class Engine {
   private expectationsById = new Map<string, Expectation[]>();
   private creditedIds = new Set<string>();
   private creditedByAccount = new Map<string, bigint>();
+  private settledByAccount = new Map<string, bigint>();
 
   constructor(state: LedgerState = emptyState()) {
     this.state = state;
     for (const d of state.deposits) {
       this.depositByKey.set(`${d.txHash}:${d.eventIndex}`, d);
       this.addCredited(d);
+    }
+    for (const settlement of state.settlements ?? []) {
+      const key = settlement.muxedId;
+      this.settledByAccount.set(
+        key,
+        (this.settledByAccount.get(key) ?? 0n) + BigInt(settlement.amount),
+      );
     }
     for (const a of state.accounts) {
       if (!this.accountById.has(a.muxedId)) this.accountById.set(a.muxedId, a);
@@ -308,10 +330,25 @@ export class Engine {
     }
   }
 
-  /** Virtual balance in stroops: credited minus refunded. */
+  /** Virtual balance in stroops: credited minus settled payouts. */
   balanceOf(muxedId: string, asset?: string): bigint {
     const key = asset === undefined ? muxedId : `${muxedId}:${asset}`;
-    return this.creditedByAccount.get(key) ?? 0n;
+    const credited = this.creditedByAccount.get(key) ?? 0n;
+    const settled = asset === undefined ? (this.settledByAccount.get(muxedId) ?? 0n) : 0n;
+    return credited - settled;
+  }
+
+  /** Record an on-chain settle payout against a virtual balance. */
+  recordSettlement(settlement: SettlementRecord): void {
+    if (BigInt(settlement.amount) <= 0n) throw new Error("settlement amount must be positive");
+    if (BigInt(settlement.amount) > this.balanceOf(settlement.muxedId)) {
+      throw new Error("settlement exceeds virtual balance");
+    }
+    this.state.settlements = [...(this.state.settlements ?? []), settlement];
+    this.settledByAccount.set(
+      settlement.muxedId,
+      (this.settledByAccount.get(settlement.muxedId) ?? 0n) + BigInt(settlement.amount),
+    );
   }
 
   refundQueue(): DepositRecord[] {

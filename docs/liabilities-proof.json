@@ -1,8 +1,8 @@
 {
-  "epoch": 2,
-  "txHash": "6af0a2456a13a40cdfebd4fdd1282db2bfd228e0499e3b70a312d12ac896bfa7",
-  "root": "da6c4cd6282877c83b8d9c7ff1a217a1c40987a6410dd539b16d87bfad5e0fb7",
-  "total": "30000000",
+  "epoch": 3,
+  "txHash": "7eeb33a5704fcbc142c9bc3c14d68ac7f16dbba6ccb426934d9c90b4dbb56713",
+  "root": "6d639bb4dac71de89723162d6c385a380e7c304a40149500da2019c10e66a4a4",
+  "total": "40000000",
   "count": 2,
   "leaves": [
     {
@@ -11,14 +11,14 @@
     },
     {
       "muxedId": "2002",
-      "balance": "30000000"
+      "balance": "40000000"
     }
   ],
   "proofs": {
     "2001": [
       {
-        "siblingHash": "8c306faa9f0b639382f6641c08a01c81bac3e7a45d629ff4c01451c36818e5c0",
-        "siblingSum": "30000000",
+        "siblingHash": "3fbfc94392cfb5d7f61cd46d2f365d33cee57c3b7ae380c5b2e3e73cfca86460",
+        "siblingSum": "40000000",
         "side": "right"
       }
     ],

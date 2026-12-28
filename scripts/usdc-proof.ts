@@ -42,14 +42,14 @@ const out: Record<string, unknown> = {
   issuer: USDC_ASSET.issuer,
   sacId: USDC_ASSET.sacId,
   vaultId: USDC_ASSET.vaultId,
-  deployTx: "cfaf88566efecc89a59756010b16d083f7e500f1e4feb88abf77d2a78644b6f1",
-  initTx: "d06b1578bd992459c7dbfee0ae77792d28bddc26026ece3d5f41c8190ad12c41",
+  deployTx: "10cb4e6f207c04d6c6ec107108fc251ef4cb8082f60845e5abfab2344ee4cb76",
+  initTx: "235bfeccc0900cf51e8198636e2f941c308e4712863579f6274a72d4cfe67749",
 };
 
 async function horizonTx(keypair: Keypair, op: ReturnType<typeof Operation.changeTrust>) {
   const account = await horizon.loadAccount(keypair.publicKey());
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: "100000",
     networkPassphrase: Networks.TESTNET,
   })
     .addOperation(op)

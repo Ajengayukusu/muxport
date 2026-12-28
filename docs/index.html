@@ -62,11 +62,13 @@
       <button id="verify-liabilities">Verify operator epoch proof</button>
 
       <h2>Attack the operator</h2>
-      <p class="hint">Operator attacks you can run right here, no operator secret needed. Hide is recomputed in your browser from the published epoch leaves. Inflate and drain are simulated against the vault contract as the admin account, so the contract itself answers, and nothing is sent. Real operator transactions are linked in the manifest.</p>
+      <p class="hint">Operator attacks you can run right here, no operator secret needed. Hide is recomputed in your browser from the published epoch leaves. The rest are simulated against the vault contract as the admin account, so the contract itself answers, and nothing is sent. Settle to the operator is the honest limit: proof bound, amount capped, recipient visible, not prevented. Real operator transactions are linked in the manifest.</p>
       <button id="attack-hide">Hide a customer balance</button>
       <button id="attack-inflate">Inflate total owed above pooled</button>
       <button id="attack-drain">Drain one stroop below liabilities</button>
       <button id="attack-lower">Lower the total owed without paying</button>
+      <button id="attack-stale">Withdraw a fresh deposit against a stale epoch</button>
+      <button id="attack-settle-self">Settle a proven balance to the operator</button>
 
       <h2>Second asset: USDC</h2>
       <p class="hint">Circle USDC on Stellar testnet runs on its own vault contract, with its own pooled balance, liabilities root, and solvency lock. Exact credit and duplicate fail-closed below are real transactions.</p>
@@ -86,37 +88,37 @@
         <div class="row">
           <span class="stamp credited">credited</span>
           <span class="detail">ID 2001 paid 2 XLM exact, credited 2 XLM, signed receipt issued by the operator engine</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/eb3c8e4dd7b3a6478125bee0449da0ec62eea7ebfce0d87601c91e62155d6f1f" target="_blank" rel="noreferrer">eb3c8e4d...d6f1f</a></span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/059d86afdf63cdd6f7fc2f0548d368b40418f9f538e58096d3cf40d9bd72dc40" target="_blank" rel="noreferrer">059d86af...dc40</a></span>
         </div>
         <div class="row">
           <span class="stamp duplicate">duplicate</span>
           <span class="detail">ID 2001 paid again, fail closed, operator refunded the duplicate in full</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/b0f5d219900fd0c288cbb69e2c4a8b5efef0c15dbfd7599dd42a857544fb79a6" target="_blank" rel="noreferrer">refund b0f5d219...fb79a6</a></span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/98ea5c228929c442c5d94fc4cb53974f44e0fb10c284c01f6a94c3be7b3d42b6" target="_blank" rel="noreferrer">refund 98ea5c22...42b6</a></span>
         </div>
         <div class="row">
           <span class="stamp unmatched">unmatched</span>
           <span class="detail">ID 999999 paid 1 XLM, never guessed, sits in the operator refund queue</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/f9cd324df09d4add6512bb0e9b17c83753dbc1c7e72b564323daef8d77aa578e" target="_blank" rel="noreferrer">f9cd324d...578e</a></span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/2a9ea4db663afdd6acc6fbea670d7f314195f1cdd839ac9f571d1623dfb286ab" target="_blank" rel="noreferrer">2a9ea4db...86ab</a></span>
         </div>
         <div class="row">
           <span class="stamp credited">epoch 2 settle</span>
-          <span class="detail">Operator settled account 2001 in full: paid 2 XLM out and the liabilities total fell from 5 to 3 XLM in the same transaction. Publishing a lower total without paying is rejected, try the attack button</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/6af0a2456a13a40cdfebd4fdd1282db2bfd228e0499e3b70a312d12ac896bfa7" target="_blank" rel="noreferrer">6af0a245...bfa7</a></span>
+          <span class="detail">Operator settled account 2001 in full: the contract verified the customer Merkle proof on chain, paid 2 XLM out, and the liabilities total fell from 5 to 3 XLM in the same transaction. A fresh 1 XLM deposit after that epoch stayed locked against the stale total, then epoch 3 republished at 4 XLM owed. Try the attack buttons</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/22cf93766bc68baf4a296029da66f6c4f5f8f55c7d296021644ee07181e19a67" target="_blank" rel="noreferrer">22cf9376...9a67</a></span>
         </div>
         <div class="row">
           <span class="stamp credited">usdc exact</span>
-          <span class="detail">USDC vault CANEAZT6...GD4GW, ID 3001 paid 5 USDC exact to its W address, credited 5 USDC</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/48f327bb144df65f75e02ba8ed099731c940dc50c17fc91ca463ed29f9d68fad" target="_blank" rel="noreferrer">48f327bb...8fad</a></span>
+          <span class="detail">USDC vault CBPZKA6I...TB2ZB, ID 3001 paid 5 USDC exact to its W address, credited 5 USDC</span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/b14e0f97d0a5d37fdf003b6303142a237e98f0dd528d6123143e5a39b9867aec" target="_blank" rel="noreferrer">b14e0f97...7aec</a></span>
         </div>
         <div class="row">
           <span class="stamp duplicate">usdc duplicate</span>
           <span class="detail">ID 3001 paid 5 USDC again, credited 0, refund queued. USDC liabilities epoch 1 owes 5 USDC to 2 accounts against 10 USDC pooled</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/a712b7c11ed119a2567739fa881c38be7f384a355353fc972df6675b1a75e4cf" target="_blank" rel="noreferrer">a712b7c1...e4cf</a></span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/2bb7eabf410a46e624c332be4759f5e72ee3362d89f8731dbd40adf9a983cb30" target="_blank" rel="noreferrer">2bb7eabf...cb30</a></span>
         </div>
         <div class="row">
           <span class="stamp credited">surplus</span>
           <span class="detail">Operator withdrew 0.5 XLM of surplus only, before settling. One stroop into customer money is rejected by the contract solvency lock</span>
-          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/a170a379a7efc91a1afcaf0743f4e7a35eca52f70616fb342602c955592193e6" target="_blank" rel="noreferrer">a170a379...193e6</a></span>
+          <span class="mono small"><a href="https://stellar.expert/explorer/testnet/tx/ec22395e8e730e2249a5180ee7231b30503bf0f70d8340dcf1d1bcffeb8fbe5d" target="_blank" rel="noreferrer">ec22395e...be5d</a></span>
         </div>
       </div>
       <p class="hint">Refund, publish root, and withdraw are operator steps signed with the admin key. This page shows their real transactions, and the operator attack panel above lets you simulate the cheating versions against the contract yourself, with no secret and nothing sent. Your demo account is issued in your browser, not by the operator, so when the operator syncs chain events your deposits land in the refund queue as unmatched. That is the fail-closed rule working on real testnet transactions, and the operator demo in the repo drives the full issued-account cycle on your own vault.</p>
@@ -124,10 +126,10 @@
   </section>
 
   <footer>
-    <p>Testnet only. Not audited. No real funds. The vault is custodial: the operator key can withdraw the surplus and can publish a root that omits a customer, but that customer inclusion proof then fails against the on-chain root, so the omission is detectable, and withdraw below the published total is blocked on chain. MuxPort proves deposit attribution and published solvency, not trustlessness.</p>
-    <p class="mono small">vault CC6NOIDWVF7EZVG6U7C64YFN42OXEOW6KMFPXUEIJKQ5GQZNJQBIEZFP deploy tx <a href="https://stellar.expert/explorer/testnet/tx/8ecf51743ef5963fd96ce0c2469bf7bf070e297093aa00013434820f19d52021" target="_blank" rel="noreferrer">8ecf5174...2021</a> video <a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">youtu.be/0d_7II1go2U</a> source <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">github.com/Ajengayukusu/muxport</a></p>
+    <p>Testnet only. Not audited. No real funds. The vault is custodial: the operator key can withdraw the epoch surplus, can settle a proven balance to its own address with customer ID and recipient visible on chain, and can publish a root that omits a customer, but that customer inclusion proof then fails against the on-chain root, so the omission is detectable, withdraw below the published total is blocked, and fresh post-epoch deposits stay locked until the next epoch. MuxPort proves deposit attribution and published solvency, not trustlessness.</p>
+    <p class="mono small">vault CCIEB7ADLLDHNGB7L3XKWHGW35A3URPKX5HPFO272GZODZYG7ZGWJ4RR deploy tx <a href="https://stellar.expert/explorer/testnet/tx/d180d27922324adb786288bf559f474fbfd37230dea954337c98cf24bd8397fb" target="_blank" rel="noreferrer">d180d279...97fb</a> video <a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">youtu.be/0d_7II1go2U</a> source <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">github.com/Ajengayukusu/muxport</a></p>
   </footer>
 </main>
-<script src="pages.js?v=4ad3b7fc"></script>
+<script src="pages.js?v=d50e5e16"></script>
 </body>
 </html>
