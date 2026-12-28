@@ -31,6 +31,20 @@ testnet and what it did not.
 | Mainnet | Untested | Everything here is testnet, unaudited, no real funds |
 | Hardware wallet signing for payout registration and claim_exit | Untested | Registration and exit need the payout address signature |
 
+## Safe fallback when a wallet does not support W addresses
+
+Never ask the customer to paste a W address into an unverified
+wallet. Fallback order: (1) the MuxPort deposit page builds the
+SAC transfer in the browser and shows live status; (2) the
+operator checkout or SDK `pay()` builds the transfer after the
+payout gate; (3) if the customer can only send a classic payment,
+they pay a classic operator account with a memo and the operator
+credits only after manual review, clearly outside the automatic
+attribution guarantee, then registers payout before any W
+address is issued. Wrong-amount and duplicate W payments fail
+closed into the refund queue, proven by the duplicate tx in
+README for both XLM and USDC.
+
 ## Integration rule
 
 Send customers to the deposit page or your own checkout that

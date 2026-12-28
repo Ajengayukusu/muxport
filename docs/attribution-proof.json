@@ -1,0 +1,34 @@
+{
+  "vault": "CCJI6PQU56KL2AULIVB22QD2IYWDBRZ3XLBM6HR5SMPIAZXUZDFTK2QW",
+  "checkedAt": "2026-12-28T21:14:54.325Z",
+  "results": [
+    {
+      "muxedId": "2001",
+      "amount": "20000000",
+      "txHash": "b7508f1d343f4dcb3d103e76de6d3985e4345e06ae0b8aa95aebfefd2d860784",
+      "status": "verified",
+      "sender": "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ",
+      "ledger": 6492194
+    },
+    {
+      "muxedId": "2002",
+      "amount": "30000000",
+      "txHash": "87e3d47d075f9aa52694aa073e58f74814b9665171ef77b830841c028bbdf585",
+      "status": "verified",
+      "sender": "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ",
+      "ledger": 6492197
+    },
+    {
+      "muxedId": "2003",
+      "amount": "20000000",
+      "txHash": "7b12000c2ac700e6c2d1e65f241ef14ec77275048fa40a0907d616f74ecfabee",
+      "status": "verified",
+      "sender": "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ",
+      "ledger": 6492198
+    }
+  ],
+  "liabilitiesTree": {
+    "root": "8a63a0409e4fc0324e584fcdea1544a0a8eadef8f40f05e05caa2ecf52e3d5d1",
+    "total": "70000000"
+  }
+}

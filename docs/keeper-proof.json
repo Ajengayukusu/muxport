@@ -1,0 +1,11 @@
+{
+  "vault": "CCJI6PQU56KL2AULIVB22QD2IYWDBRZ3XLBM6HR5SMPIAZXUZDFTK2QW",
+  "keeperAccount": "GBARZENUPH2XQ57PPJJTZN4MSZRIUI45VLDE2HSIZX5OIZESMPFGZBUZ",
+  "customerId": "2002",
+  "checkpointCount": 3,
+  "refreshTxs": [
+    "0c23acf8fdcc563eb7a835f803b2a0c2175034482aa38d5b31066b2ac0d78c64"
+  ],
+  "atLedger": 6493769,
+  "checkedAt": "2026-12-28T21:15:16.345Z"
+}
