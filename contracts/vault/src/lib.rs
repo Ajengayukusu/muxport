@@ -45,6 +45,10 @@ pub enum VaultError {
     NoLiabilities = 9,
     InvalidProof = 10,
     ExceedsCustomerBalance = 11,
+    PayoutNotRegistered = 12,
+    PayoutMismatch = 13,
+    RootTransitionMismatch = 14,
+    PayoutAlreadyRegistered = 15,
 }
 
 #[contracttype]
@@ -54,6 +58,9 @@ pub enum DataKey {
     Asset,
     Paused,
     Liabilities,
+    /// Registered payout address per customer ID. Settle may only
+    /// pay this address.
+    Payout(u64),
 }
 
 /// Published proof of liabilities snapshot.
@@ -149,6 +156,21 @@ pub struct Settled {
     pub amount: i128,
     pub epoch: u64,
     pub total: i128,
+}
+
+#[contractevent]
+pub struct PayoutRegistered {
+    #[topic]
+    pub customer_id: u64,
+    pub payout: Address,
+}
+
+#[contractevent]
+pub struct PayoutChanged {
+    #[topic]
+    pub customer_id: u64,
+    pub old_payout: Address,
+    pub new_payout: Address,
 }
 
 #[contractevent]
@@ -266,6 +288,29 @@ fn verify_inclusion(
         sum += step.sibling_sum;
     }
     &hash == root && sum == total
+}
+
+/// Recompute the root after reducing one leaf by the settled
+/// amount, folding the same proof path with unchanged siblings.
+/// Settle compares this against the supplied fresh root, so the
+/// operator cannot smuggle other balance changes into a settle.
+fn transition_root(
+    env: &Env,
+    customer_id: u64,
+    new_balance: i128,
+    proof: &Vec<ProofStep>,
+) -> BytesN<32> {
+    let mut hash = leaf_hash(env, customer_id, new_balance);
+    let mut sum = new_balance;
+    for step in proof.iter() {
+        hash = if step.sibling_is_left {
+            node_hash(env, &step.sibling_hash, step.sibling_sum, &hash, sum)
+        } else {
+            node_hash(env, &hash, sum, &step.sibling_hash, step.sibling_sum)
+        };
+        sum += step.sibling_sum;
+    }
+    hash
 }
 
 #[contract]
@@ -415,6 +460,84 @@ impl MuxPortVault {
         Ok(epoch)
     }
 
+    /// Register the payout address for a customer ID. Requires
+    /// both authorizations: the operator admin, who issued the
+    /// customer ID after verifying the customer off chain, and
+    /// the payout address itself, proving the customer controls
+    /// it. Neither side can register alone, so the operator
+    /// cannot point a customer ID at its own address and a
+    /// stranger cannot squat an unissued ID. One registration
+    /// per ID; later changes go through change_payout.
+    pub fn register_payout(
+        env: Env,
+        customer_id: u64,
+        payout: Address,
+    ) -> Result<(), VaultError> {
+        let admin = admin(&env)?;
+        admin.require_auth();
+        payout.require_auth();
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
+        let key = DataKey::Payout(customer_id);
+        if env.storage().persistent().has(&key) {
+            return Err(VaultError::PayoutAlreadyRegistered);
+        }
+        env.storage().persistent().set(&key, &payout);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, 50_000, 200_000);
+        extend_ttl(&env);
+        PayoutRegistered {
+            customer_id,
+            payout,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Change a registered payout address. Requires the old
+    /// payout authorization and the new payout authorization.
+    /// The operator admin cannot redirect a customer payout,
+    /// even with the admin key: without the customer old address
+    /// signature the change is rejected by authorization.
+    pub fn change_payout(
+        env: Env,
+        customer_id: u64,
+        new_payout: Address,
+    ) -> Result<(), VaultError> {
+        let key = DataKey::Payout(customer_id);
+        let old_payout: Address = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(VaultError::PayoutNotRegistered)?;
+        old_payout.require_auth();
+        new_payout.require_auth();
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
+        env.storage().persistent().set(&key, &new_payout);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, 50_000, 200_000);
+        extend_ttl(&env);
+        PayoutChanged {
+            customer_id,
+            old_payout,
+            new_payout,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Registered payout address for a customer ID, if any.
+    pub fn payout_of(env: Env, customer_id: u64) -> Option<Address> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Payout(customer_id))
+    }
+
     /// Pay a customer what they are owed and lower the published
     /// total by exactly that amount, atomically, with the fresh
     /// root over the remaining balances. This is the only way the
@@ -426,13 +549,14 @@ impl MuxPortVault {
     /// customer balance, so the operator cannot settle money that
     /// no customer in the tree is owed. The account count cannot
     /// change here, so a settle cannot quietly drop accounts from
-    /// the tree. What stays unbound, honestly: the recipient
-    /// address. Virtual accounts have no on-chain payout registry,
-    /// so the operator names the recipient and a settle to an
-    /// operator address is visible in the Settled event with the
-    /// customer ID, not prevented. The fresh root transition is
-    /// likewise checked by customers against their proofs, not
-    /// recomputed by the contract. Admin only.
+    /// the tree. The recipient must equal the payout address
+    /// registered for this customer ID, which the customer
+    /// authorized with their own signature at registration, so
+    /// the operator cannot settle to itself. The contract also
+    /// recomputes the fresh root from the proof path with the
+    /// reduced leaf and rejects any supplied root that differs,
+    /// so no other balance can change inside a settle. Admin
+    /// only.
     pub fn settle(
         env: Env,
         to: Address,
@@ -451,6 +575,32 @@ impl MuxPortVault {
         if amount <= 0 {
             return Err(VaultError::InvalidAmount);
         }
+        Self::pay_proven(
+            &env,
+            &to,
+            amount,
+            customer_id,
+            customer_balance,
+            &proof,
+            root,
+            count,
+        )
+    }
+
+    /// Shared proven payout core for settle and claim_exit:
+    /// inclusion proof against the published root, amount capped
+    /// at the proven balance, recipient must be the registered
+    /// payout, fresh root must equal the recomputed transition.
+    fn pay_proven(
+        env: &Env,
+        to: &Address,
+        amount: i128,
+        customer_id: u64,
+        customer_balance: i128,
+        proof: &Vec<ProofStep>,
+        root: BytesN<32>,
+        count: u32,
+    ) -> Result<u64, VaultError> {
         let previous = Self::liabilities(env.clone()).ok_or(VaultError::NoLiabilities)?;
         if amount > previous.total {
             return Err(VaultError::LiabilitiesDecrease);
@@ -462,7 +612,7 @@ impl MuxPortVault {
             &env,
             customer_id,
             customer_balance,
-            &proof,
+            proof,
             &previous.root,
             previous.total,
         ) {
@@ -470,6 +620,23 @@ impl MuxPortVault {
         }
         if amount > customer_balance {
             return Err(VaultError::ExceedsCustomerBalance);
+        }
+        let registered: Address = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Payout(customer_id))
+            .ok_or(VaultError::PayoutNotRegistered)?;
+        if *to != registered {
+            return Err(VaultError::PayoutMismatch);
+        }
+        let expected_root = transition_root(
+            &env,
+            customer_id,
+            customer_balance - amount,
+            proof,
+        );
+        if root != expected_root {
+            return Err(VaultError::RootTransitionMismatch);
         }
         let asset = asset(&env)?;
         let client = token::TokenClient::new(&env, &asset);
@@ -479,7 +646,7 @@ impl MuxPortVault {
         }
         let total = previous.total - amount;
         let epoch = previous.epoch + 1;
-        client.transfer(&env.current_contract_address(), &to, &amount);
+        client.transfer(&env.current_contract_address(), to, &amount);
         env.storage().instance().set(
             &DataKey::Liabilities,
             &Liabilities {
@@ -494,7 +661,7 @@ impl MuxPortVault {
         );
         extend_ttl(&env);
         Settled {
-            to,
+            to: to.clone(),
             customer_id,
             amount,
             epoch,
@@ -502,6 +669,53 @@ impl MuxPortVault {
         }
         .publish(&env);
         Ok(epoch)
+    }
+
+    /// Customer exit without the operator. The customer proves
+    /// their balance inside the published root, signs the claim
+    /// with their registered payout address, and the contract
+    /// pays that registered address directly and lowers the
+    /// total with a verified root transition. No admin
+    /// authorization is required or accepted as a substitute:
+    /// an operator who refuses, disappears, or is compromised
+    /// cannot hold customer money that already entered a
+    /// published epoch. A second claim with the old proof fails
+    /// because the root moved. Honest bound: a customer omitted
+    /// from the published root cannot claim against it; omission
+    /// stays detectable, and claims cover published epochs only.
+    pub fn claim_exit(
+        env: Env,
+        amount: i128,
+        customer_id: u64,
+        customer_balance: i128,
+        proof: Vec<ProofStep>,
+        root: BytesN<32>,
+        count: u32,
+    ) -> Result<u64, VaultError> {
+        if is_paused(&env) {
+            return Err(VaultError::Paused);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let registered: Address = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Payout(customer_id))
+            .ok_or(VaultError::PayoutNotRegistered)?;
+        // The customer signs with the registered payout address.
+        // The operator key cannot sign this for them.
+        registered.require_auth();
+        Self::pay_proven(
+            &env,
+            &registered,
+            amount,
+            customer_id,
+            customer_balance,
+            &proof,
+            root,
+            count,
+        )
     }
 
     /// Latest published liabilities snapshot, if any.
@@ -761,6 +975,15 @@ mod test {
         )
     }
 
+    // Root after settling 2001 in full: leaf 2001 -> 0,
+    // leaf 2002 -> 300_000. Vector from src/liabilities.ts.
+    fn root_after_full_settle(env: &Env) -> BytesN<32> {
+        hex32(
+            env,
+            "57c44d7e5ab13a62761e7a125fd0976f65f7f360c06bd61b37f8edf10885e023",
+        )
+    }
+
     fn proof_2001(env: &Env) -> Vec<ProofStep> {
         let mut proof = Vec::new(env);
         proof.push_back(ProofStep {
@@ -779,6 +1002,8 @@ mod test {
         let f = setup();
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        assert_eq!(vault.payout_of(&2001), Some(customer.clone()));
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         let epoch = vault.settle(
             &customer,
@@ -786,7 +1011,7 @@ mod test {
             &2001,
             &200_000,
             &proof_2001(&f.env),
-            &root(8, &f.env),
+            &root_after_full_settle(&f.env),
             &2,
         );
         assert_eq!(epoch, 2);
@@ -949,6 +1174,7 @@ mod test {
         let f = setup();
         let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
         let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
         vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
         StellarAssetClient::new(&f.env, &f.asset).mint(&f.vault_id, &100_000);
         vault.settle(
@@ -957,7 +1183,7 @@ mod test {
             &2001,
             &200_000,
             &proof_2001(&f.env),
-            &root(8, &f.env),
+            &root_after_full_settle(&f.env),
             &2,
         );
         // Pooled 900_000, total 300_000, epoch surplus still
@@ -968,6 +1194,204 @@ mod test {
         );
         vault.withdraw(&customer, &500_000);
         assert_eq!(vault.balance(), 400_000);
+    }
+
+    #[test]
+    fn settle_to_unregistered_or_wrong_recipient_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        let operator = Address::generate(&f.env);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // No payout registered yet: settle cannot pay anyone.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::PayoutNotRegistered))
+        );
+        // Registered to the customer: operator cannot settle to
+        // itself, even with a valid proof and honest root.
+        vault.register_payout(&2001, &customer);
+        assert_eq!(
+            vault.try_settle(
+                &operator,
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::PayoutMismatch))
+        );
+        assert_eq!(vault.balance(), 1_000_000);
+        assert_eq!(vault.liabilities().unwrap().total, 500_000);
+    }
+
+    #[test]
+    fn settle_with_tampered_new_root_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // Honest recipient and proof, but the supplied fresh root
+        // is not the transition root: rejected, nothing moves.
+        assert_eq!(
+            vault.try_settle(
+                &customer,
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::RootTransitionMismatch))
+        );
+        // Partial settle with the exact transition root passes:
+        // leaf 2001 200_000 -> 150_000, sibling unchanged.
+        let partial_root = hex32(
+            &f.env,
+            "081dd4f8f46e13e7ef9171cab413cc9cc873ca528ef6843a617ab8f00d0f696d",
+        );
+        let epoch = vault.settle(
+            &customer,
+            &50_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &partial_root,
+            &2,
+        );
+        assert_eq!(epoch, 2);
+        assert_eq!(vault.liabilities().unwrap().total, 450_000);
+        assert_eq!(vault.liabilities().unwrap().root, partial_root);
+    }
+
+    #[test]
+    fn payout_registry_auth_rules() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        let other = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        // Second registration for the same ID is rejected.
+        assert_eq!(
+            vault.try_register_payout(&2001, &other),
+            Err(Ok(VaultError::PayoutAlreadyRegistered))
+        );
+        // Change with old plus new authorization works.
+        vault.change_payout(&2001, &other);
+        assert_eq!(vault.payout_of(&2001), Some(other.clone()));
+        // Without any authorization entries, register and change
+        // both fail: the operator alone cannot redirect payout.
+        f.env.mock_auths(&[]);
+        assert!(vault.try_register_payout(&2002, &customer).is_err());
+        assert!(vault.try_change_payout(&2001, &customer).is_err());
+        assert_eq!(vault.payout_of(&2001), Some(other));
+    }
+
+    #[test]
+    fn customer_claims_exit_without_operator() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // No admin authorization in the claim path: the customer
+        // payout signature alone exits the full proven balance.
+        let epoch = vault.claim_exit(
+            &200_000,
+            &2001,
+            &200_000,
+            &proof_2001(&f.env),
+            &root_after_full_settle(&f.env),
+            &2,
+        );
+        assert_eq!(epoch, 2);
+        let token_client = token::TokenClient::new(&f.env, &f.asset);
+        assert_eq!(token_client.balance(&customer), 200_000);
+        assert_eq!(vault.liabilities().unwrap().total, 300_000);
+        // Double claim with the old proof: the root moved, the
+        // same proof no longer folds to the published root.
+        assert_eq!(
+            vault.try_claim_exit(
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::InvalidProof))
+        );
+    }
+
+    #[test]
+    fn fake_or_unsigned_claim_rejected() {
+        let f = setup();
+        let vault = MuxPortVaultClient::new(&f.env, &f.vault_id);
+        let customer = Address::generate(&f.env);
+        vault.register_payout(&2001, &customer);
+        vault.publish_liabilities(&tree_root(&f.env), &500_000, &2);
+        // Fake balance in the proof.
+        assert_eq!(
+            vault.try_claim_exit(
+                &10,
+                &2001,
+                &199_999,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::InvalidProof))
+        );
+        // Above the proven balance.
+        assert_eq!(
+            vault.try_claim_exit(
+                &200_001,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::ExceedsCustomerBalance))
+        );
+        // Tampered transition root.
+        assert_eq!(
+            vault.try_claim_exit(
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root(8, &f.env),
+                &2,
+            ),
+            Err(Ok(VaultError::RootTransitionMismatch))
+        );
+        // No authorization entries: the payout signature is
+        // required, the operator cannot claim for the customer.
+        f.env.mock_auths(&[]);
+        assert!(vault
+            .try_claim_exit(
+                &200_000,
+                &2001,
+                &200_000,
+                &proof_2001(&f.env),
+                &root_after_full_settle(&f.env),
+                &2,
+            )
+            .is_err());
+        assert_eq!(vault.balance(), 1_000_000);
     }
 
     #[test]

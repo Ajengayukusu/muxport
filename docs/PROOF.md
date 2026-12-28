@@ -3,7 +3,87 @@
 All entries are Stellar testnet. Explorer base:
 https://stellar.expert/explorer/testnet/tx/
 
-## Current live vaults, proof-bound settle and stale-epoch lock, 28 Dec 2026
+## Current live vaults, enforceable exit, 28 Dec 2026
+
+Round 3 closes the last two contract holes and adds the
+differentiator: a customer inside a published epoch can exit
+directly from the contract without the operator.
+
+1. Payout registry. register_payout needs both signatures, admin
+   who issued the customer ID and the payout address proving
+   customer control. change_payout needs the old payout signature
+   and the new payout signature; the admin cannot redirect a
+   customer payout. Settle and claim_exit pay only the registered
+   address: unregistered error 12, wrong recipient error 13.
+2. Root transition verification. The contract recomputes the
+   fresh root from the proof path with the reduced leaf and
+   rejects a supplied root that differs, error 14. No other
+   balance can change inside a settle or claim.
+3. claim_exit. The customer proves their balance in the published
+   root, signs with the registered payout address, and the
+   contract pays them and lowers the total atomically. No admin
+   authorization in the path. Double claim with the old proof
+   fails error 10 because the root moved. Honest bound: claims
+   cover published epochs only; a customer omitted from the root
+   cannot claim against it, omission stays detectable.
+
+Contract tests: 24 passed. TypeScript tests: 29 passed. SDK
+tests: 5 passed. Total 58 passed, 0 failed. Judge-reproducible run in docs/CI.md covers all suites plus
+the treasurer webhook selftest from a clean clone.
+
+- XLM vault: CBGZPKTEGJMMZ2BEVL7VBH36BRJXC7AM3F5CEFEPKGJGB265ECD56YKH
+  deploy tx 018fb5f7e875a7ff75815b892eb03e77fc3c78e0b681bc9a2af6da1fe99f54c9,
+  initialize tx 5056fe0a18bdc1e8b7fbc9f34503b9d9b609c7ead1627cd2820f8dfbe94eca2d
+- USDC vault: CA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVS25A
+  deploy tx 68be530633586931552cf41d0ce928556cc1be28d5f016321bafe3e9202fff80,
+  initialize tx 65e7d915e907ff01216203059ee5b971a58526920e7873a6f5659229dbb2e902
+
+XLM full cycle, every step a real transaction: exact 2 XLM to
+2001 credited tx
+aa7c7b55c3e69e3a49a74aea1446daaaaeace38e3af4fee0733412771c1260f9,
+duplicate fail closed tx
+c21dc657f90fbd00001423c239c9036080bb70f16b6461d7e7a6f10a4a1a8e48,
+unknown ID 999999 unmatched tx
+f5fa722c776375943e6a949f15ffd21a51965d671452433969a2d0587fca36c2,
+second customer 3 XLM to 2002 credited tx
+239b89a3d397b49150ef2fdec0e7e1428a3c69ee9423e3c38a0deca01456ea67,
+duplicate refund tx
+64d32c1ee9c2619d32967d844f83a24166cc6936fecd42f577ae2f63c986b252.
+Payout registration 2001 tx
+2ac322f5674de8cb19ba7a9e27b918f4ba231383c4bc6b83848f5e5c4e0e99c3
+and 2002 tx
+87e980f2e4400c868e7ef95e42b1759f7f7389d2ac323adaa9799c34136e7d87,
+each signed by admin and payout address. Epoch 1 tx
+dc235d7c12cd2ed0829fb19a043122900e8e11473f9f249bd7e14cb41c79857f,
+5 XLM owed to 2 accounts against 6 XLM pooled, both included,
+solvent. Inflate rejected error 7, drain rejected error 6 in
+simulation. Surplus withdraw 0.5 XLM tx
+e9354956059721d2e0fa59924cf0cb40942109e24cc8412acddeed79135dd15e.
+Settle 2001 in full to its registered payout tx
+60ab9edad5f2cf53290d226c3d95903ee74163cfb614f8b51484e21038e9b25f,
+epoch 2 total 5 to 3 XLM, pooled 3.5 XLM. Fresh 1 XLM deposit tx
+1297caf215410b8a2540298c885e6752957eff93ea040a086cf967a673b0f019,
+stale withdraw rejected error 6, epoch 3 republished tx
+977b289704bfbf25ec3e44d6bf0c45bfad0e0d28c608e23d8b21460c8648e200,
+4 XLM owed against 4.5 XLM pooled. Settle to operator simulated
+rejected error 13. Tampered fresh root simulated rejected
+error 14. Customer exit: account 2002 claimed 1 XLM directly
+from the contract tx
+375431dcb0696c3c6a381a39a62077f73ef3943e924badd87bb150ba53f81147,
+signed only by its registered payout address, epoch 4 total
+4 to 3 XLM, pooled 3.5 XLM. Double claim with the old proof
+simulated rejected error 10.
+
+USDC full cycle: exact 5 USDC to 3001 credited tx
+79fa37e1c9c0363f27a2050aaaffa4d7fe427319ee64992ba709959f4515c2c1,
+duplicate fail closed tx
+ba68ce5dbe926fd453f788773bbd5dad76fe9e989a7e7f46533a90392ec060dd,
+epoch 1 tx
+49dd7306bc9939dfc4f6e24449af485ad134fdc864acf637df14c48892495d16,
+5 USDC owed to 2 accounts against 10 USDC pooled, inclusion
+verified, inflate error 7 and drain error 6 rejected.
+
+## Previous vaults, proof-bound settle and stale-epoch lock, 28 Dec 2026
 
 A second outside review found two more real holes, both verified
 in our own code before fixing. First, settle took recipient,

@@ -55,6 +55,11 @@ if (queued) {
   log.duplicateRefund = { hash: refund.hash, ledger: refund.ledger };
 }
 
+// Register payout addresses first: admin and payout both sign,
+// settle and claim_exit can then only pay the registered address.
+log.registerPayoutFirst = await muxport.registerPayout(account.muxedId);
+log.registerPayoutSecond = await muxport.registerPayout(second.muxedId);
+
 const published = await muxport.publishLiabilities();
 log.liabilitiesPublished = published;
 log.verifyFirst = await muxport.verifyMyBalance(account.muxedId);
@@ -91,9 +96,21 @@ log.republished = republished;
 log.verifyFirstAfter = await muxport.verifyMyBalance(account.muxedId);
 log.verifySecondAfter = await muxport.verifyMyBalance(second.muxedId);
 
-// Honest limit: settling a proven balance to the operator own
-// address simulates successfully. Recipient is visible, not bound.
+// Operator tries to settle a proven balance to itself: the
+// registered payout binding must reject it in simulation.
 log.attackSettleToSelf = await muxport.attackSettleToSelf(second.muxedId, 1_000_000n);
+// Operator tries a tampered fresh root: transition check rejects.
+log.attackTamperedRoot = await muxport.attackTamperedRoot(second.muxedId, 1_000_000n);
+
+// Enforceable exit: customer 2002 claims 1 XLM directly from the
+// contract, signing with the registered payout address. No
+// operator signature in this transaction.
+const claim = await muxport.claimExit(second.muxedId, 10_000_000n);
+log.claimExit = claim;
+log.secondBalanceAfterClaimStroops = muxport.getBalance(second.muxedId).toString();
+// Double claim with the pre-claim balance and proof: root moved,
+// simulation must reject.
+log.attackDoubleClaim = await muxport.attackDoubleClaim(second.muxedId, 10_000_000n, 40_000_000n);
 log.vaultBalanceStroops = (await muxport.vaultBalance()).toString();
 
 const tree = muxport.liabilitiesTree();
@@ -101,8 +118,9 @@ writeFileSync(
   new URL("../docs/liabilities-proof.json", import.meta.url),
   JSON.stringify(
     {
-      epoch: republished.epoch,
-      txHash: republished.hash,
+      epoch: claim.epoch,
+      txHash: claim.hash,
+      claimExitTx: claim.hash,
       root: tree.root,
       total: tree.total,
       count: tree.count,

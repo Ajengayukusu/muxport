@@ -7,6 +7,7 @@
 import {
   Address,
   Asset,
+  authorizeEntry,
   BASE_FEE,
   Contract,
   Keypair,
@@ -108,6 +109,83 @@ async function invokeContract(
   const prepared = await server.prepareTransaction(tx);
   prepared.sign(source);
   return submitAndWait(server, prepared);
+}
+
+/**
+ * Invoke a contract method that needs authorization from more
+ * than the transaction source, for example register_payout,
+ * which requires the operator admin and the customer payout
+ * address to both sign. Auth entries from simulation are signed
+ * by the matching keypair; the source signs the transaction.
+ */
+async function invokeContractMulti(
+  source: Keypair,
+  signers: Keypair[],
+  contractId: string,
+  method: string,
+  args: ReturnType<typeof nativeToScVal>[],
+): Promise<{ hash: string; ledger: number }> {
+  const server = rpcServer();
+  const account = await server.getAccount(source.publicKey());
+  const contract = new Contract(contractId);
+  const tx = new TransactionBuilder(account, {
+    fee: "200000",
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(300)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(`${method} simulation failed: ${sim.error}`);
+  }
+  const prepared = rpc.assembleTransaction(tx, sim).build();
+  const health = await server.getHealth();
+  const validUntil = health.latestLedger + 100;
+  const envelope = prepared.toEnvelope() as unknown as {
+    v1: {
+      tx: {
+        operations: Array<{
+          body: { invokeHostFunctionOp: { auth: unknown[] } };
+        }>;
+      };
+    };
+  };
+  const invokeOp = envelope.v1.tx.operations[0].body.invokeHostFunctionOp;
+  const signedAuth = [];
+  for (const entry of invokeOp.auth) {
+    const e = entry as {
+      credentials: {
+        type?: string;
+        address?: { address: unknown };
+        addressV2?: { address: unknown };
+      };
+    };
+    const rawAddress =
+      e.credentials.addressV2?.address ?? e.credentials.address?.address;
+    const address = rawAddress
+      ? Address.fromScAddress(rawAddress as never).toString()
+      : undefined;
+    if (!address) {
+      signedAuth.push(entry);
+      continue;
+    }
+    const signer = signers.find((k) => k.publicKey() === address);
+    if (!signer) throw new Error(`no signer for auth entry ${address}`);
+    signedAuth.push(
+      await authorizeEntry(
+        entry as never,
+        signer,
+        validUntil,
+        NETWORK_PASSPHRASE,
+      ),
+    );
+  }
+  invokeOp.auth = signedAuth;
+  const { Transaction } = await import("@stellar/stellar-sdk");
+  const finalTx = new Transaction(envelope as never, NETWORK_PASSPHRASE);
+  finalTx.sign(source);
+  return submitAndWait(server, finalTx);
 }
 
 /**
@@ -224,10 +302,10 @@ export async function publishLiabilities(
  * Settle a customer payout bound to the published proof: the
  * contract verifies the customer inclusion proof against the
  * previous root on chain, rejects amounts above the proven
- * customer balance, pays the recipient, and lowers the total by
- * the same amount atomically. The recipient address itself is
- * operator named and lands in the Settled event with the
- * customer ID, visible rather than prevented.
+ * customer balance, pays only the payout address the customer
+ * registered with their own signature, recomputes the fresh
+ * root transition, and lowers the total by the same amount
+ * atomically.
  */
 export async function settleLiabilities(
   admin: Keypair,
@@ -265,6 +343,101 @@ export async function simulateSettle(
 ): Promise<{ rejected: boolean; error?: string }> {
   const sim = await simulateContract(admin, vaultContractId, "settle", [
     new Address(to).toScVal(),
+    nativeToScVal(amountStroops, { type: "i128" }),
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    nativeToScVal(customerBalanceStroops, { type: "i128" }),
+    proofToScVal(proof),
+    nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
+    nativeToScVal(count, { type: "u32" }),
+  ]);
+  return { rejected: !sim.ok, error: sim.error };
+}
+
+/**
+ * Register a customer payout address. Both signatures are
+ * required on chain: the operator admin who issued the customer
+ * ID, and the payout address proving customer control. Settle
+ * and claim_exit can then only pay this address.
+ */
+export async function registerPayout(
+  admin: Keypair,
+  payout: Keypair,
+  vaultContractId: string,
+  customerId: string,
+): Promise<{ hash: string; ledger: number }> {
+  return invokeContractMulti(admin, [admin, payout], vaultContractId, "register_payout", [
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    new Address(payout.publicKey()).toScVal(),
+  ]);
+}
+
+/**
+ * Change a registered payout address. The old payout and the new
+ * payout both sign; the operator admin cannot redirect payout.
+ */
+export async function changePayout(
+  oldPayout: Keypair,
+  newPayout: Keypair,
+  vaultContractId: string,
+  customerId: string,
+): Promise<{ hash: string; ledger: number }> {
+  return invokeContractMulti(oldPayout, [oldPayout, newPayout], vaultContractId, "change_payout", [
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    new Address(newPayout.publicKey()).toScVal(),
+  ]);
+}
+
+/** Read the registered payout address for a customer ID. */
+export async function readPayout(
+  reader: Keypair,
+  vaultContractId: string,
+  customerId: string,
+): Promise<string | null> {
+  const sim = await simulateContract(reader, vaultContractId, "payout_of", [
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+  ]);
+  if (!sim.ok) throw new Error(`payout_of simulation failed: ${sim.error}`);
+  return sim.value ? String(sim.value) : null;
+}
+
+/**
+ * Customer exit without the operator: the customer signs with
+ * the registered payout address, the contract verifies the
+ * inclusion proof and the root transition, pays the registered
+ * address, and lowers the total atomically. No admin signature.
+ */
+export async function claimExit(
+  payout: Keypair,
+  vaultContractId: string,
+  amountStroops: bigint,
+  customerId: string,
+  customerBalanceStroops: bigint,
+  proof: ContractProofStep[],
+  rootHex: string,
+  count: number,
+): Promise<{ hash: string; ledger: number }> {
+  return invokeContract(payout, vaultContractId, "claim_exit", [
+    nativeToScVal(amountStroops, { type: "i128" }),
+    nativeToScVal(BigInt(customerId), { type: "u64" }),
+    nativeToScVal(customerBalanceStroops, { type: "i128" }),
+    proofToScVal(proof),
+    nativeToScVal(Buffer.from(rootHex, "hex"), { type: "bytes" }),
+    nativeToScVal(count, { type: "u32" }),
+  ]);
+}
+
+/** Simulate a claim_exit without sending it, for the attack panel. */
+export async function simulateClaimExit(
+  reader: Keypair,
+  vaultContractId: string,
+  amountStroops: bigint,
+  customerId: string,
+  customerBalanceStroops: bigint,
+  proof: ContractProofStep[],
+  rootHex: string,
+  count: number,
+): Promise<{ rejected: boolean; error?: string }> {
+  const sim = await simulateContract(reader, vaultContractId, "claim_exit", [
     nativeToScVal(amountStroops, { type: "i128" }),
     nativeToScVal(BigInt(customerId), { type: "u64" }),
     nativeToScVal(customerBalanceStroops, { type: "i128" }),

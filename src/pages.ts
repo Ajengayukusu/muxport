@@ -23,8 +23,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const VAULT = "CCIEB7ADLLDHNGB7L3XKWHGW35A3URPKX5HPFO272GZODZYG7ZGWJ4RR";
-const USDC_VAULT = "CBPZKA6IVTDLG5QMT2D2NY3DXG3JWY4ETEFOXVYW3C5EMQOX2Y6TB2ZB";
+const VAULT = "CBGZPKTEGJMMZ2BEVL7VBH36BRJXC7AM3F5CEFEPKGJGB265ECD56YKH";
+const USDC_VAULT = "CA5PZT2JA7JKOZROLOQPN3Z26DDYF4EY5K5DAYQK6LBHQYYI4ZGVS25A";
 const USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 // Operator admin public key. Simulations need no secret and no
 // signature, so the judge browser can ask the contract itself
@@ -88,6 +88,8 @@ function updateButtons() {
   ($("attack-drain") as HTMLButtonElement).disabled = false;
   ($("attack-stale") as HTMLButtonElement).disabled = false;
   ($("attack-settle-self") as HTMLButtonElement).disabled = false;
+  ($("claim-exit") as HTMLButtonElement).disabled = false;
+  ($("claim-fake") as HTMLButtonElement).disabled = false;
   ($("verify-usdc") as HTMLButtonElement).disabled = false;
 }
 
@@ -584,7 +586,14 @@ $("attack-settle-self").onclick = () =>
         }),
       ]),
     );
-    const rootHex = [...published.root].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const remaining = await merkleSumRoot(
+      (proofDoc.leaves as Leaf[]).map((l) =>
+        l.muxedId === "2002"
+          ? { ...l, balance: (BigInt(l.balance) - 1_000_000n).toString() }
+          : l,
+      ),
+    );
+    const rootHex = remaining.root;
     const sim = await simulateCall(
       "settle",
       [
@@ -600,12 +609,86 @@ $("attack-settle-self").onclick = () =>
       ADMIN_PUBLIC,
     );
     addRow(
-      sim.ok ? "visible" : "check",
+      sim.ok ? "check" : "rejected",
       sim.ok ? "partial" : "duplicate",
-      `Honest limit, simulated as the admin account, nothing sent: settle 0.1 XLM of account 2002 proven ${xlm(BigInt(leaf.balance))} balance to the operator own address. The contract verifies the inclusion proof on chain and caps the amount at the proven balance, and the Settled event would carry customer ID 2002 and the recipient. Simulation accepted: ${sim.ok}. The recipient is visible on chain, not prevented. Virtual accounts have no on-chain payout registry, and MuxPort does not claim otherwise.`,
+      `Operator attack, simulated as the admin account, nothing sent: settle 0.1 XLM of account 2002 proven ${xlm(BigInt(leaf.balance))} balance to the operator own address, with an honest proof and honest root transition. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""} Payout can only go to the address the customer registered with their own signature.`,
     );
     setStatus(
-      `Settle to operator simulation accepted, as disclosed. Proof bound and amount capped, recipient visible, not prevented. No transaction was sent.`,
+      `Settle to operator rejected by the contract in simulation. The registered payout binding holds. No transaction was sent.`,
+    );
+  });
+
+async function claimSimulation(fake: boolean) {
+  const published = (await simulate("liabilities")) as {
+    root: Uint8Array; total: bigint; count: number; epoch: bigint; held: bigint;
+  } | null;
+  if (!published) throw new Error("no liabilities root on chain");
+  const proofDoc = await (await fetch("liabilities-proof.json")).json();
+  const leaf = proofDoc.leaves.find((l: Leaf) => l.muxedId === "2002")!;
+  const proof = (proofDoc.proofs["2002"] as ProofStep[]).map((step) =>
+    xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("sibling_hash"),
+        val: xdr.ScVal.scvBytes(hexToBytes(step.siblingHash)),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("sibling_is_left"),
+        val: xdr.ScVal.scvBool(step.side === "left"),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol("sibling_sum"),
+        val: nativeToScVal(BigInt(step.siblingSum), { type: "i128" }),
+      }),
+    ]),
+  );
+  const remaining = await merkleSumRoot(
+    (proofDoc.leaves as Leaf[]).map((l) =>
+      l.muxedId === "2002"
+        ? { ...l, balance: (BigInt(l.balance) - 1_000_000n).toString() }
+        : l,
+    ),
+  );
+  const claimedBalance = BigInt(leaf.balance) + (fake ? 1n : 0n);
+  const sim = await simulateCall(
+    "claim_exit",
+    [
+      nativeToScVal(1_000_000n, { type: "i128" }),
+      nativeToScVal(2002n, { type: "u64" }),
+      nativeToScVal(claimedBalance, { type: "i128" }),
+      xdr.ScVal.scvVec(proof),
+      nativeToScVal(hexToBytes(remaining.root), { type: "bytes" }),
+      nativeToScVal(Number(published.count), { type: "u32" }),
+    ],
+    VAULT,
+    payer?.publicKey() ?? ADMIN_PUBLIC,
+  );
+  return { sim, leaf, published, proofDoc };
+}
+
+$("claim-exit").onclick = () =>
+  busy("Customer claiming exit alone.", async () => {
+    const { sim, leaf, published, proofDoc } = await claimSimulation(false);
+    addRow(
+      sim.ok ? "exit" : "check",
+      sim.ok ? "credited" : "duplicate",
+      `Enforceable exit, simulated against the contract, nothing sent: account 2002 claims 0.1 XLM of its proven ${xlm(BigInt(leaf.balance))} balance from epoch ${published.epoch}. The contract verifies the inclusion proof and root transition and pays the registered payout address. No operator signature is part of claim_exit. Simulation accepted: ${sim.ok}. The real claim transaction, signed only by the customer payout address, is linked here.`,
+      proofDoc.claimExitTx,
+    );
+    setStatus(
+      `Customer exit simulation accepted. The operator is not in this path. Real claim already on chain, linked in the manifest.`,
+    );
+  });
+
+$("claim-fake").onclick = () =>
+  busy("Fake claim with inflated balance.", async () => {
+    const { sim, leaf } = await claimSimulation(true);
+    addRow(
+      sim.ok ? "check" : "rejected",
+      sim.ok ? "partial" : "duplicate",
+      `Fake claim, simulated, nothing sent: account 2002 claims against a balance one stroop above its proven ${xlm(BigInt(leaf.balance))}. The leaf no longer folds to the published root. Contract simulation rejected: ${!sim.ok}. ${sim.error ?? ""}`,
+    );
+    setStatus(
+      `Fake claim rejected by the contract in simulation. No transaction was sent.`,
     );
   });
 

@@ -18,8 +18,12 @@ import {
 } from "./engine.js";
 import { issueReceipt, verifyReceipt } from "./receipts.js";
 import {
+  claimExit,
   fetchVaultDeposits,
   muxedContractAddress,
+  readPayout,
+  registerPayout,
+  simulateClaimExit,
   payVirtualAccount,
   publishLiabilities,
   readLiabilities,
@@ -224,11 +228,27 @@ export class MuxPort {
   }
 
   /**
+   * Register the customer payout address on chain. Admin and
+   * payout address both sign; settle and claim_exit can then
+   * only pay this address. In this operator SDK the payout key
+   * is the demo payer key, standing in for the customer wallet.
+   */
+  async registerPayout(muxedId: string) {
+    const result = await registerPayout(this.admin, this.payer, this.config.vaultId, muxedId);
+    const registered = await readPayout(this.admin, this.config.vaultId, muxedId);
+    return { ...result, muxedId, payout: registered };
+  }
+
+  async payoutOf(muxedId: string) {
+    return readPayout(this.admin, this.config.vaultId, muxedId);
+  }
+
+  /**
    * Settle a customer payout bound to the published proof. The
    * contract verifies this customer inclusion proof against the
-   * published root on chain and rejects amounts above the proven
-   * balance. The recipient is operator named and visible in the
-   * Settled event with the customer ID.
+   * published root on chain, rejects amounts above the proven
+   * balance, pays only the registered payout address, and
+   * recomputes the root transition before the total falls.
    */
   async settleCustomer(muxedId: string, to: string, amountStroops: bigint) {
     const onChain = await readLiabilities(this.admin, this.config.vaultId);
@@ -308,20 +328,64 @@ export class MuxPort {
   }
 
   /**
-   * Honest limit check: settle a proven customer balance to the
-   * operator own address. Simulation succeeds because the
-   * recipient is not bound on chain, but the amount is capped by
-   * the proven balance and the customer ID lands in the event.
+   * Attack: settle a proven customer balance to the operator
+   * own address. The contract must reject it because the
+   * recipient is not the payout address the customer registered
+   * with their own signature.
    */
   async attackSettleToSelf(muxedId: string, amountStroops: bigint) {
     const onChain = await readLiabilities(this.admin, this.config.vaultId);
     if (!onChain) throw new Error("publish liabilities first");
     const tree = this.liabilitiesTree();
     const balance = this.engine.balanceOf(muxedId);
+    const remaining = buildLiabilities(
+      this.engine.state.accounts.map((a) => ({
+        muxedId: a.muxedId,
+        balance: (
+          this.engine.balanceOf(a.muxedId) -
+          (a.muxedId === muxedId ? amountStroops : 0n)
+        ).toString(),
+      })),
+    );
     const sim = await simulateSettle(
       this.admin,
       this.config.vaultId,
       this.config.adminPublic,
+      amountStroops,
+      muxedId,
+      balance,
+      tree.proofs[muxedId] ?? [],
+      remaining.root,
+      remaining.count,
+    );
+    return {
+      muxedId,
+      provenBalance: balance.toString(),
+      attemptedAmount: amountStroops.toString(),
+      recipient: this.config.adminPublic,
+      registeredPayout: await this.payoutOf(muxedId),
+      simulationRejected: sim.rejected,
+      error: sim.error ?? null,
+    };
+  }
+
+  /**
+   * Attack: settle to the right payout address but with a
+   * tampered fresh root, smuggling other balance changes into
+   * the settle. The contract recomputes the transition root
+   * from the proof path and must reject the mismatch.
+   */
+  async attackTamperedRoot(muxedId: string, amountStroops: bigint) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const tree = this.liabilitiesTree();
+    const balance = this.engine.balanceOf(muxedId);
+    const payout = await this.payoutOf(muxedId);
+    if (!payout) throw new Error("register payout first");
+    const sim = await simulateSettle(
+      this.admin,
+      this.config.vaultId,
+      payout,
       amountStroops,
       muxedId,
       balance,
@@ -331,9 +395,93 @@ export class MuxPort {
     );
     return {
       muxedId,
-      provenBalance: balance.toString(),
       attemptedAmount: amountStroops.toString(),
-      recipient: this.config.adminPublic,
+      recipient: payout,
+      simulationRejected: sim.rejected,
+      error: sim.error ?? null,
+    };
+  }
+
+  /**
+   * Enforceable exit: the customer claims their proven balance
+   * directly from the contract, signing with the registered
+   * payout address. No operator signature anywhere in the
+   * transaction. The contract verifies the inclusion proof and
+   * the root transition, pays the registered address, and
+   * lowers the total atomically.
+   */
+  async claimExit(muxedId: string, amountStroops: bigint) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const tree = this.liabilitiesTree();
+    if (tree.root !== onChain.root || tree.total !== onChain.total) {
+      throw new Error("local tree does not match published epoch, publish first");
+    }
+    const balance = this.engine.balanceOf(muxedId);
+    if (amountStroops > balance) throw new Error("amount exceeds virtual balance");
+    const remaining = buildLiabilities(
+      this.engine.state.accounts.map((a) => ({
+        muxedId: a.muxedId,
+        balance: (
+          this.engine.balanceOf(a.muxedId) -
+          (a.muxedId === muxedId ? amountStroops : 0n)
+        ).toString(),
+      })),
+    );
+    const result = await claimExit(
+      this.payer,
+      this.config.vaultId,
+      amountStroops,
+      muxedId,
+      balance,
+      tree.proofs[muxedId] ?? [],
+      remaining.root,
+      remaining.count,
+    );
+    const after = await readLiabilities(this.admin, this.config.vaultId);
+    this.engine.recordSettlement({
+      muxedId,
+      amount: amountStroops.toString(),
+      to: this.config.payerPublic,
+      txHash: result.hash,
+      epoch: after?.epoch ?? onChain.epoch + 1,
+      settledAt: new Date().toISOString(),
+    });
+    this.engine.state.liabilities = {
+      root: remaining.root,
+      total: remaining.total,
+      count: remaining.count,
+      epoch: after?.epoch ?? onChain.epoch + 1,
+      txHash: result.hash,
+      publishedAt: new Date().toISOString(),
+    };
+    this.save();
+    return { ...result, epoch: after?.epoch ?? null, total: remaining.total, root: remaining.root };
+  }
+
+  /**
+   * Attack: claim again with the same proof after a successful
+   * exit, or claim with a fake balance. Simulated against the
+   * current published root; the moved root must reject it.
+   */
+  async attackDoubleClaim(muxedId: string, amountStroops: bigint, claimedBalance: bigint) {
+    const onChain = await readLiabilities(this.admin, this.config.vaultId);
+    if (!onChain) throw new Error("publish liabilities first");
+    const tree = this.liabilitiesTree();
+    const sim = await simulateClaimExit(
+      this.payer,
+      this.config.vaultId,
+      amountStroops,
+      muxedId,
+      claimedBalance,
+      tree.proofs[muxedId] ?? [],
+      tree.root,
+      tree.count,
+    );
+    return {
+      muxedId,
+      attemptedAmount: amountStroops.toString(),
+      claimedBalance: claimedBalance.toString(),
       simulationRejected: sim.rejected,
       error: sim.error ?? null,
     };

@@ -42,8 +42,8 @@ const out: Record<string, unknown> = {
   issuer: USDC_ASSET.issuer,
   sacId: USDC_ASSET.sacId,
   vaultId: USDC_ASSET.vaultId,
-  deployTx: "10cb4e6f207c04d6c6ec107108fc251ef4cb8082f60845e5abfab2344ee4cb76",
-  initTx: "235bfeccc0900cf51e8198636e2f941c308e4712863579f6274a72d4cfe67749",
+  deployTx: "68be530633586931552cf41d0ce928556cc1be28d5f016321bafe3e9202fff80",
+  initTx: "65e7d915e907ff01216203059ee5b971a58526920e7873a6f5659229dbb2e902",
 };
 
 async function horizonTx(keypair: Keypair, op: ReturnType<typeof Operation.changeTrust>) {
