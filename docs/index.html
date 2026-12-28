@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MuxPort Manifest Ledger</title>
 <meta name="description" content="One Soroban vault, every customer gets their own deposit address, and can exit without the operator. Live Stellar testnet demo, no wallet needed.">
-<link rel="stylesheet" href="style.css?v=premium2">
+<link rel="stylesheet" href="style.css?v=mobilefix1">
 </head>
 <body>
 <header class="masthead">
@@ -62,12 +62,12 @@
         <p class="lede kinetic">How the money moves.</p>
         <p class="hint">One pooled vault, a W address per customer, liabilities proven on chain, and a customer exit the contract itself honours.</p>
         <ol class="steps">
-          <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
-          <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
-          <li><strong>Pay</strong> the W address. The transfer event carries the customer ID, and MuxPort credits only an exact, on-time payment.</li>
-          <li><strong>Fail closed.</strong> Wrong amount, duplicate, expired, or unknown ID goes to the refund queue, never to the wrong customer.</li>
-          <li><strong>Prove solvency.</strong> The operator publishes a Merkle sum root of every virtual balance on chain, and the vault cannot withdraw below the total owed.</li>
-          <li><strong>Exit alone.</strong> A customer proves their balance in any published epoch, signs with their registered payout address, and the contract pays them directly. Pause cannot stop it. Omission from a newer root cannot kill it.</li>
+          <li><div class="step-copy"><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</div></li>
+          <li><div class="step-copy"><strong>Expect</strong> a payment of an exact amount before a deadline.</div></li>
+          <li><div class="step-copy"><strong>Pay</strong> the W address. The transfer event carries the customer ID, and MuxPort credits only an exact, on-time payment.</div></li>
+          <li><div class="step-copy"><strong>Fail closed.</strong> Wrong amount, duplicate, expired, or unknown ID goes to the refund queue, never to the wrong customer.</div></li>
+          <li><div class="step-copy"><strong>Prove solvency.</strong> The operator publishes a Merkle sum root of every virtual balance on chain, and the vault cannot withdraw below the total owed.</div></li>
+          <li><div class="step-copy"><strong>Exit alone.</strong> A customer proves their balance in any published epoch, signs with their registered payout address, and the contract pays them directly. Pause cannot stop it. Omission from a newer root cannot kill it.</div></li>
         </ol>
         <div class="next-row">
           <button class="primary" data-goto="live">Try the live demo</button>
