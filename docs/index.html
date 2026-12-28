@@ -36,7 +36,18 @@
   <section class="columns">
     <div class="controls">
       <div class="page" data-page="overview">
-        <p class="lede kinetic">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block.</p>
+        <p class="lede kinetic">One vault. Every customer can leave.</p>
+        <p class="hero-sub">Deposit addresses for every customer, solvency the contract enforces, and an exit the operator cannot block.</p>
+        <div class="vault-console" aria-label="MuxPort vault diagram">
+          <div class="console-head"><span>VAULT · STELLAR TESTNET</span><span class="live-dot">LIVE</span></div>
+          <div class="console-vault"><img src="logo.png" alt="" width="44" height="44"><div><strong>CCJI6PQU…FTK2QW</strong><small>3 XLM owed · 3.5 XLM pooled · epoch 8</small></div><span class="solvent">SOLVENT</span></div>
+          <div class="console-branches">
+            <div><i class="dot pink"></i><span>W · 2001</span><b>settled</b></div>
+            <div><i class="dot mint"></i><span>W · 2002</span><b>exit proven</b></div>
+            <div><i class="dot sun"></i><span>W · 2003</span><b>in root</b></div>
+          </div>
+          <div class="console-foot"><span>Paused exit ✓</span><span>Historical exit ✓</span><span>Double pay rejected ✓</span></div>
+        </div>
         <ol class="steps">
           <li><strong>Issue</strong> a virtual account. It is a W muxed contract address: this vault plus a customer ID.</li>
           <li><strong>Expect</strong> a payment of an exact amount before a deadline.</li>
