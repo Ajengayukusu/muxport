@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  Keypair,
   MuxPortClient,
   USDC,
   XLM,
@@ -74,4 +75,19 @@ test("deposit instruction is refused until payout is registered on chain", async
   const instruction = await client.verifiedDepositInstruction(account, 50_000_000n, reader);
   assert.equal(instruction.payout, reader);
   assert.equal(instruction.account.wAddress, account.wAddress);
+});
+
+test("pay is refused before any transfer until payout is registered", async () => {
+  const client = new MuxPortClient();
+  // Funded testnet reader as payer identity: pay must read payout_of
+  // first and reject for an unregistered customer before building,
+  // signing, or sending the SAC transfer, so no tx can exist.
+  const payer = Keypair.fromPublicKey(
+    "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ",
+  );
+  const unregistered = issueVirtualAccount(USDC, 987654321n);
+  await assert.rejects(
+    client.pay(payer, unregistered, 50_000_000n),
+    /payout not registered for customer 987654321/,
+  );
 });

@@ -31,12 +31,22 @@ npm install /path/to/muxport/packages/sdk/muxport-sdk-0.1.0.tgz
 
 ## Quickstart
 
+Mandatory order: register the customer payout address on chain
+(register_payout, signed by admin and payout), verify payout_of
+returns it, only then issue the deposit instruction and pay. The
+SDK refuses both the instruction and the payment without a
+registered payout, before any transfer is built or sent.
+
 ```js
 import { MuxPortClient, USDC, reconcile } from "@muxport/sdk";
 
 const client = new MuxPortClient();
+const reader = "<any funded testnet G address>";
+// 1. Operator registers payout on chain first (register_payout).
+// 2. Verify it, then issue the verified deposit instruction:
 const account = client.issue(USDC, 3001n);
-console.log(account.wAddress);
+const instruction = await client.verifiedDepositInstruction(account, 50_000_000n, reader);
+console.log(instruction.account.wAddress, instruction.payout);
 
 const expectation = client.expect(account, 50_000_000n); // 5 USDC
 const result = reconcile(expectation, {
@@ -46,7 +56,7 @@ const result = reconcile(expectation, {
 });
 console.log(result.outcome); // credited
 
-const published = await client.liabilities(USDC, "<any funded testnet G address>");
+const published = await client.liabilities(USDC, reader);
 console.log(published); // root, total, count, epoch, held snapshot read from chain
 ```
 
@@ -65,8 +75,15 @@ npm test
   `client.expect(...)`: register an exact-payment expectation.
 - `reconcile(expectation, deposit)`: pure fail-closed outcome,
   credited, overpaid, duplicate, expired, or unmatched.
+- `client.payoutOf(asset, readerPublicKey, muxedId)`: read the
+  registered payout address from chain, or null.
+- `client.verifiedDepositInstruction(account, amount,
+  readerPublicKey)`: issue a deposit instruction only after
+  payout_of is verified on chain, refuses otherwise.
 - `client.pay(payerKeypair, account, amount)`: real testnet SAC
-  transfer to the W address.
+  transfer to the W address, gated the same way. It reads
+  payout_of first and refuses before building or sending any
+  transfer when no payout is registered.
 - `client.liabilities(asset, readerPublicKey)`: read the published
   proof of liabilities snapshot from the vault contract.
 - `client.verifyLiabilities(asset, readerPublicKey, muxedId,

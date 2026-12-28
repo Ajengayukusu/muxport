@@ -649,3 +649,22 @@ states, and offers a retry button in both.
 Tests at this proof: 29 TypeScript, 6 SDK, 31 contract, 66 passed,
 0 failed, TypeScript compiler clean, treasurer webhook selftest
 passed.
+
+## Round 9: pay() payout gate, 29 Dec 2026
+
+ChatGPT claim verified true: MuxPortClient.pay() sent the SAC
+transfer without checking payout_of, bypassing the deposit
+instruction gate. Fixed: pay() now reads payout_of from chain
+first and refuses before building, signing, or sending any
+transfer when the customer has no registered payout. New SDK
+test proves it against the live USDC vault: customer 987654321
+has no payout registered and pay() rejects with payout not
+registered, so no transaction exists. SDK README quickstart now
+states the mandatory order register payout, verify payout_of,
+then issue and pay. SECURITY distinguishes the SDK gate from a
+protocol ban: an external wallet that already knows a W address
+can still transfer directly, so the address is never published
+before registration is verified.
+
+Tests at this proof: 29 TypeScript, 7 SDK, 31 contract, 67 passed,
+0 failed, treasurer webhook selftest passed.

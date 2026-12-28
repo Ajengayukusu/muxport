@@ -103,7 +103,7 @@ export function assertPayoutRegistered(
 ): string {
   if (!payout) {
     throw new Error(
-      `payout not registered for customer ${account.muxedId}: register and verify the payout address on chain before issuing deposit instructions`,
+      `payout not registered for customer ${account.muxedId}: register and verify the payout address on chain before issuing deposit instructions or paying`,
     );
   }
   return payout;
@@ -221,12 +221,20 @@ export class MuxPortClient {
     return expectPayment(account, amount, ttlSeconds);
   }
 
-  /** Pay a virtual account from a testnet payer keypair. Real tx. */
+  /**
+   * Pay a virtual account from a testnet payer keypair. Real tx.
+   * Payout gate first: reads payout_of from chain and refuses
+   * before building or sending any SAC transfer when the customer
+   * has no registered payout, so this SDK path cannot fund an
+   * account whose exit path is not registered yet.
+   */
   async pay(
     payer: Keypair,
     account: VirtualAccount,
     amount: bigint,
   ): Promise<{ hash: string; ledger: number }> {
+    const payout = await this.payoutOf(account.asset, payer.publicKey(), account.muxedId);
+    assertPayoutRegistered(account, payout);
     const source = await this.server.getAccount(payer.publicKey());
     const tx = new TransactionBuilder(source, {
       // Inclusion fee above base so testnet surge pricing does not

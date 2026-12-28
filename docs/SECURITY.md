@@ -29,10 +29,19 @@ guess.
 5. Mandatory order before any deposit instruction is issued:
    register the customer payout address on chain, verify
    payout_of returns it, only then issue the deposit address.
-   The SDK verifiedDepositInstruction refuses otherwise. It is
-   the only public deposit path: the instruction builder is
+   The SDK verifiedDepositInstruction refuses otherwise, and
+   SDK client.pay checks payout_of and refuses before building
+   or sending any SAC transfer. The instruction builder is
    internal, so a caller-supplied unverified payout string cannot
-   issue deposit instructions. The customer deposit page hides
+   issue deposit instructions. This gate is an SDK and deposit
+   page rule, not a protocol ban: Stellar cannot stop an
+   external wallet that already knows a W address from sending
+   a SAC transfer to it directly. That is why the W address is
+   never published before payout registration is verified. A
+   direct external transfer that arrives anyway is handled by
+   reconciliation and the refund queue, and the customer exit
+   only exists once payout is registered and the balance enters
+   a published epoch. The customer deposit page hides
    the address, QR, and copy button with a do-not-pay warning
    until payout_of is registered, and distinguishes payout not
    registered from RPC verification failure, with a retry button
