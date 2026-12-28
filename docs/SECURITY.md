@@ -19,6 +19,19 @@ guess.
    the vault is paused. MuxPort makes cheating detectable, bounds it on
    chain, and removes the operator from the exit path. It does not
    remove the operator from crediting and publishing.
+4. The first credit and the first root are operator assertions.
+   record_credit bounds credited entitlement by pooled inflow and
+   every later payout by cumulative credited minus cumulative
+   paid, but the contract cannot judge whether the first inflow
+   attribution or the first published distribution was honest.
+   That initial attribution is trusted, then bounded and auditable
+   from chain events and root history. It is not trustless.
+5. Mandatory order before any deposit instruction is issued:
+   register the customer payout address on chain, verify
+   payout_of returns it, only then issue the deposit address.
+   The SDK verifiedDepositInstruction refuses otherwise, and the
+   customer deposit page hides the address and QR with a do-not-pay
+   warning until payout_of is registered.
 
 ## Threats and answers
 
@@ -57,7 +70,7 @@ registered address while lowering the total atomically, claim_exit
 for customer exit without the operator, permissionless refresh
 for TTL extension, and read liabilities and
 payouts back.
-Thirty Rust tests cover double initialize, initialize without
+Thirty-one Rust tests cover double initialize, initialize without
 auth, overdraw, zero and negative withdraw, paused withdraw,
 unauthorized withdraw and publish, uninitialized calls, inflated
 liabilities, publish cannot lower the total, settle with a real

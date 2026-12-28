@@ -7,12 +7,18 @@
 // trusting the operator dashboard.
 
 import QRCode from "qrcode";
+import { Keypair } from "@stellar/stellar-sdk";
 import { assetByCode } from "./assets.js";
 import {
   fetchVaultDeposits,
   latestLedger,
   muxedContractAddress,
+  readPayout,
 } from "./stellar.js";
+
+// Public reader account for payout_of simulation. Simulation needs
+// an existing source account, never a signature or a secret.
+const READER_PUBLIC = "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ";
 
 const params = new URLSearchParams(location.search);
 const assetCode = (params.get("asset") ?? "XLM").toUpperCase();
@@ -43,7 +49,32 @@ async function main(): Promise<void> {
   el("pay-id").textContent = muxedId;
   el("pay-address").textContent = wAddress;
   el("pay-vault").textContent = asset.vaultId;
+
+  // Exit prerequisite gate: deposit instructions activate only
+  // after the customer payout address is verified registered on
+  // chain. Without it settle and claim_exit cannot pay out, so
+  // this page refuses to present a payable address or QR.
+  let payout: string | null = null;
+  for (let attempt = 0; attempt < 3 && !payout; attempt++) {
+    try {
+      payout = await readPayout(Keypair.fromPublicKey(READER_PUBLIC), asset.vaultId, muxedId);
+      break;
+    } catch {
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
   const canvas = document.getElementById("qr") as HTMLCanvasElement;
+  if (!payout) {
+    el("pay-address").textContent = "Not active yet";
+    canvas.style.display = "none";
+    const copy = el("copy-address") as HTMLButtonElement;
+    copy.disabled = true;
+    copy.textContent = "Deposit not active";
+    el("pay-status").textContent =
+      "Do not pay yet. No payout address is registered on chain for this account, so the exit path is not ready. Ask the sender to register and verify the payout first.";
+    el("pay-status").className = "stamp overpaid";
+    return;
+  }
   await QRCode.toCanvas(canvas, wAddress, { width: 220, margin: 1 });
 
   el("copy-address").addEventListener("click", async () => {

@@ -9,6 +9,7 @@ import {
   muxedContractAddress,
   reconcile,
   verifyInclusion,
+  depositInstruction,
 } from "../dist/index.js";
 
 test("issue virtual account builds a W address per asset vault", () => {
@@ -53,4 +54,16 @@ test("client reads the USDC liabilities epoch from chain", async () => {
   assert.ok(published);
   assert.equal(published.total, "50000000");
   assert.ok(published.epoch >= 1);
+});
+
+test("deposit instruction is refused until payout is registered on chain", async () => {
+  const account = issueVirtualAccount(USDC, 3001n);
+  assert.throws(() => depositInstruction(account, 50_000_000n, null), /payout not registered/);
+  const client = new MuxPortClient();
+  const reader = "GAECFNM7FN7MA24HWOKXF2ZO45XSZNJAX7T3FJ6V37HNBIBSZDMYAYZJ";
+  const payout = await client.payoutOf(USDC, reader, 3001n);
+  assert.equal(payout, reader);
+  const instruction = await client.verifiedDepositInstruction(account, 50_000_000n, reader);
+  assert.equal(instruction.payout, reader);
+  assert.equal(instruction.account.wAddress, account.wAddress);
 });

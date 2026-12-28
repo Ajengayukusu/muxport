@@ -13,7 +13,7 @@ node examples/treasurer-webhook.mjs --selftest
 cargo test --manifest-path contracts/vault/Cargo.toml
 ```
 
-Expected: 29 TypeScript, 5 SDK, 30 contract, total 64 passed,
+Expected: 29 TypeScript, 6 SDK, 31 contract, total 66 passed,
 0 failed, treasurer webhook selftest passed.
 
 The same steps as a GitHub Actions workflow, ready to enable
@@ -48,3 +48,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path contracts/vault/Cargo.toml
 ```
+
+Status 29 Dec 2026: activation was attempted. The repository
+token lacks the workflow scope, GitHub rejects a tree containing
+`.github/workflows/ci.yml` with API 404, so the workflow file
+above is ready to enable but is not active and is not claimed
+active. The commands above are the judge-reproducible run.

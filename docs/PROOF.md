@@ -612,3 +612,23 @@ before each publish:
 USDC cycle rerun: exact tx [f276e3fa](https://stellar.expert/explorer/testnet/tx/f276e3faf3ec2904cc252d5a0d2c358afb6914d64d011f46b9e60fa1af64cf48), duplicate tx [98280b21](https://stellar.expert/explorer/testnet/tx/98280b21a3e9e4b9717af1ac81847bdcbf43e33dff11ba50ee6fe46ba25044ba), record credit tx [bd0a892c](https://stellar.expert/explorer/testnet/tx/bd0a892c6d4290fff9a1a119d4b856c1f68c14794fd97e9baebf4011f2f783bc), epoch 1 tx [b287401f](https://stellar.expert/explorer/testnet/tx/b287401f1c3ff20efbf0c604d1d1a93c908bbb72a8c7f4015348a967f44a6b9e), 5 USDC owed against 10 pooled, inflate and drain rejected 7 and 6.
 
 Tests at this proof: 29 TypeScript, 5 SDK, 31 contract, 65 passed, 0 failed, TypeScript compiler clean.
+
+## Round 7: payout prerequisite before deposit, 29 Dec 2026
+
+Exit prerequisite enforced in order: register payout on chain,
+verify payout_of, only then issue deposit instructions. SDK
+verifiedDepositInstruction reads payout_of and refuses when null,
+pure depositInstruction throws on a null payout, and the customer
+deposit page hides the address and QR with a do-not-pay warning
+until payout_of is registered. USDC customer 3001 payout was
+registered on the live vault in tx
+9b1adff71c3299c94e261571b536bd8951e836cbd3f7391cc90713214537e5eb
+so the public deposit page activates through the same gate.
+Trust bound stated plainly: the first credit attribution and the
+first published root are operator assertions, bounded afterwards
+by pooled inflow, cumulative credited minus paid, and root
+history. Not trustless.
+
+Tests at this proof: 29 TypeScript, 6 SDK, 31 contract, 66 passed,
+0 failed, TypeScript compiler clean, treasurer webhook selftest
+passed.

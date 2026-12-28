@@ -89,6 +89,48 @@ export function issueVirtualAccount(asset: PooledAsset, muxedId: bigint): Virtua
   return { muxedId, wAddress: muxedContractAddress(asset.vaultId, muxedId), asset };
 }
 
+/**
+ * Exit prerequisite, enforced before any deposit instruction is
+ * issued: the customer payout address must already be registered
+ * on chain (register_payout, signed by admin and payout). Without
+ * it settle and claim_exit cannot pay the customer, so issuing a
+ * deposit address first would trap the exit path. Order is fixed:
+ * register payout, verify payout_of on chain, then deposit.
+ */
+export function assertPayoutRegistered(
+  account: VirtualAccount,
+  payout: string | null,
+): string {
+  if (!payout) {
+    throw new Error(
+      `payout not registered for customer ${account.muxedId}: register and verify the payout address on chain before issuing deposit instructions`,
+    );
+  }
+  return payout;
+}
+
+export interface DepositInstruction {
+  account: VirtualAccount;
+  amount: bigint;
+  payout: string;
+  expectation: Expectation;
+}
+
+/** Deposit instruction, refused until payout is verified on chain. */
+export function depositInstruction(
+  account: VirtualAccount,
+  amount: bigint,
+  payout: string | null,
+  ttlSeconds = 3600,
+): DepositInstruction {
+  return {
+    account,
+    amount,
+    payout: assertPayoutRegistered(account, payout),
+    expectation: expectPayment(account, amount, ttlSeconds),
+  };
+}
+
 /** Register an exact-payment expectation for a virtual account. */
 export function expectPayment(
   account: VirtualAccount,
@@ -212,6 +254,46 @@ export class MuxPortClient {
       await new Promise((r) => setTimeout(r, 1000));
     }
     throw new Error("transaction not confirmed in 60 seconds");
+  }
+
+  /** Read the registered payout address for a customer, or null. */
+  async payoutOf(
+    asset: PooledAsset,
+    readerPublicKey: string,
+    muxedId: bigint,
+  ): Promise<string | null> {
+    const source = await this.server.getAccount(readerPublicKey);
+    const tx = new TransactionBuilder(source, {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(asset.vaultId).call(
+          "payout_of",
+          nativeToScVal(muxedId, { type: "u64" }),
+        ),
+      )
+      .setTimeout(60)
+      .build();
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    const value = sim.result?.retval ? scValToNative(sim.result.retval) : null;
+    return value ? String(value) : null;
+  }
+
+  /**
+   * Verified deposit instruction: reads payout_of from chain and
+   * refuses to issue deposit instructions when no payout is
+   * registered for this customer yet.
+   */
+  async verifiedDepositInstruction(
+    account: VirtualAccount,
+    amount: bigint,
+    readerPublicKey: string,
+    ttlSeconds = 3600,
+  ): Promise<DepositInstruction> {
+    const payout = await this.payoutOf(account.asset, readerPublicKey, account.muxedId);
+    return depositInstruction(account, amount, payout, ttlSeconds);
   }
 
   /** Read the published proof of liabilities from a vault contract. */
