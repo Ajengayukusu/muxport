@@ -241,8 +241,9 @@ inclusion in the browser.
 - Demo video: https://youtu.be/0d_7II1go2U, public, 1:23, title
   "MuxPort: One Soroban Vault, Every Customer Gets Their Own Deposit
   Address".
-- DoraHacks registration completed 20 Dec 2026. BUIDL not submitted
-  yet, fields go to Ajeng column by column first.
+- DoraHacks registration completed 20 Dec 2026. BUIDL submitted
+  20 Dec 2026 after Ajeng approved every field:
+  https://dorahacks.io/build/55676
 - Tests: 26 TypeScript tests, 5 SDK tests, 12 contract tests,
   TypeScript compiler clean.
 - Honest limits unchanged: testnet only, not audited, no real
