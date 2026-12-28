@@ -103,7 +103,7 @@
         <button id="verify-usdc">Verify USDC vault epoch proof</button>
         <h2>Honest limits</h2>
         <p class="hint">Testnet only. Not audited. No real funds. No pilot partner. The vault is custodial with an enforceable exit: the operator can withdraw epoch surplus and can publish a root that omits a customer, but that customer can still claim against an older epoch that included them. A balance that never entered any published epoch cannot claim, and a historical claim still needs pooled funds to cover it. Epoch records live at maximum protocol TTL and anyone can refresh them, but they expire if nobody refreshes for the full maximum window. MuxPort proves deposit attribution, published solvency, and exit, not trustlessness.</p>
-        <p class="hint"><a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">Watch the 1:23 demo video</a> or read the <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">source and proof log</a>.</p>
+        <p class="hint"><a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">Demo video</a> · <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a> · <a href="https://github.com/Ajengayukusu/muxport/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a> · <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a></p>
       </div>
 
       <p id="status" role="status"></p>
@@ -131,30 +131,6 @@
     </div>
   </section>
 
-  <footer>
-    <nav class="footer-groups" aria-label="Site">
-      <div>
-        <h3>Product</h3>
-        <button data-goto="overview">How it works</button>
-        <button data-goto="exit">Customer exit</button>
-        <button data-goto="attack">Attack panel</button>
-        <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/PROOF.md" target="_blank" rel="noreferrer">Proof log</a>
-      </div>
-      <div>
-        <h3>Help</h3>
-        <a href="https://github.com/Ajengayukusu/muxport#judge-quickstart-60-seconds" target="_blank" rel="noreferrer">Judge quickstart</a>
-        <a href="deposit.html?asset=USDC&id=3001&amount=5&label=Monthly%20dues">Customer deposit page</a>
-        <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">GitHub repo</a>
-      </div>
-      <div>
-        <h3>Legal</h3>
-        <button data-goto="proof">Limitations</button>
-        <a href="https://github.com/Ajengayukusu/muxport/blob/main/docs/SECURITY.md" target="_blank" rel="noreferrer">Security model</a>
-        <a href="https://github.com/Ajengayukusu/muxport/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a>
-      </div>
-    </nav>
-    <p class="mono small">vault CANJNPDL5W6KRSPDIOTYNCKJNVT7CD6DQICJWQZ7P2R7C2APPQZ7CSVE deploy tx <a href="https://stellar.expert/explorer/testnet/tx/7a55a570dc9e0395215c43bc16cd7d33e12062813881819975b33200dbe0e599" target="_blank" rel="noreferrer">7a55a570...e599</a> video <a href="https://youtu.be/0d_7II1go2U" target="_blank" rel="noreferrer">youtu.be/0d_7II1go2U</a> source <a href="https://github.com/Ajengayukusu/muxport" target="_blank" rel="noreferrer">github.com/Ajengayukusu/muxport</a></p>
-  </footer>
 </main>
 <script src="pages.js"></script>
 <script src="design.js"></script>

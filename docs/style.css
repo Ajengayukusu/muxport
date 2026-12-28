@@ -128,12 +128,6 @@ button.primary:hover:not(:disabled) { background: linear-gradient(100deg, var(--
 .row button { width: auto; margin: 0; padding: 0.35rem 0.8rem; background: var(--sun); }
 .row button:hover:not(:disabled) { background: var(--pink); color: #fff; }
 .empty { color: #55557a; padding: 0.6rem 0.2rem; font-style: italic; }
-footer {
-  margin-top: 2.4rem; padding: 1rem 1.1rem; font-size: 0.9rem; line-height: 1.55;
-  background: var(--ink); color: #e8ecff; border-radius: 14px;
-  border-top: 6px solid var(--pink);
-}
-footer a { color: var(--sky); }
 a { color: var(--cobalt); font-weight: 700; }
 @media (max-width: 560px) {
   .masthead { padding: 1.1rem; }
@@ -209,29 +203,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .next-row { grid-template-columns: 1fr; }
 }
 
-.footer-groups {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem;
-  margin-bottom: 1.4rem; padding-bottom: 1.4rem;
-  border-bottom: 1.5px solid rgba(232, 236, 255, 0.35);
-}
-.footer-groups h3 {
-  margin: 0 0 0.9rem; font-size: 0.78rem; font-weight: 800;
-  letter-spacing: 0.18em; text-transform: uppercase; color: #9aa3c7;
-}
-.footer-groups a, .footer-groups button {
-  display: block; width: auto; margin: 0 0 0.85rem; padding: 0;
-  background: none; border: none; box-shadow: none; border-radius: 0;
-  color: #fff; font-size: 1.12rem; font-weight: 650; text-align: left;
-  text-decoration: none; cursor: pointer;
-  transition: color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.footer-groups a:hover, .footer-groups button:hover:not(:disabled) {
-  background: none; box-shadow: none; color: var(--sun);
-  transform: translateX(3px);
-}
-@media (max-width: 560px) {
-  .footer-groups { grid-template-columns: 1fr; gap: 1.4rem; }
-}
 
 /* Design intake 29 Dec 2026, filtered X patterns, original only.
    5-stop palette discipline on our signal-flag colours:
