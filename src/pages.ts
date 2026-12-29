@@ -86,7 +86,10 @@ function updateButtons() {
   ($("attack-hide") as HTMLButtonElement).disabled = false;
   ($("attack-inflate") as HTMLButtonElement).disabled = false;
   ($("attack-drain") as HTMLButtonElement).disabled = false;
+  ($("attack-lower") as HTMLButtonElement).disabled = false;
+  ($("attack-reallocate") as HTMLButtonElement).disabled = false;
   ($("attack-stale") as HTMLButtonElement).disabled = false;
+  document.querySelectorAll("nav button, .menu button, [data-page]").forEach((b) => ((b as HTMLButtonElement).disabled = false));
   ($("attack-settle-self") as HTMLButtonElement).disabled = false;
   ($("claim-exit") as HTMLButtonElement).disabled = false;
   ($("claim-fake") as HTMLButtonElement).disabled = false;
