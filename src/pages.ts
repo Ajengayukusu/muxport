@@ -626,7 +626,7 @@ $("attack-reallocate").onclick = () =>
   busy("Reallocating a paid balance.", async () => {
     const sim = await simulateCall(
       "record_credit",
-      [nativeToScVal(2002n, { type: "u64" }), nativeToScVal(1n, { type: "i128" })],
+      [nativeToScVal(2002n, { type: "u64" }), nativeToScVal(1_000_000_000n, { type: "i128" })],
       VAULT,
       ADMIN_PUBLIC,
     );

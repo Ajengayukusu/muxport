@@ -837,6 +837,6 @@ payout registration for 3001
 public deposit page passes its payout gate.
 
 Tests at final proof: 38 TypeScript, 11 SDK, 35 contract, 84 passed.
-Demo https://ajengayukusu.github.io/muxport/ and deposit page
+Demo https://ajengayukusu.github.io/muxport/?v=darrcy2 and deposit page
 point at these vaults, logo docs/logo.png is the M mark with
 three customer dots, demo video https://youtu.be/i7Qi_lqaf8E.
