@@ -76,7 +76,7 @@ function updateButtons() {
   ($("create-payer") as HTMLButtonElement).disabled = Boolean(payer);
   ($("expect") as HTMLButtonElement).disabled = !payer || Boolean(expected);
   ($("pay-exact") as HTMLButtonElement).disabled = !expected;
-  ($("attack-wrong") as HTMLButtonElement).disabled = !expected;
+  ($("attack-wrong") as HTMLButtonElement).disabled = !expected || credited;
   ($("attack-duplicate") as HTMLButtonElement).disabled = !credited;
   ($("attack-unknown") as HTMLButtonElement).disabled = !payer;
   // Proof checks and operator attacks need no payer: hide recomputes
@@ -98,7 +98,8 @@ function updateButtons() {
 }
 
 async function busy(label: string, fn: () => Promise<void>) {
-  setStatus(`${label} Sending to Stellar testnet.`);
+  const simulation = /Verifying|attack|claiming|Reallocating|Settling|Withdrawing|Lowering|Inflating|Draining|Hiding/i.test(label);
+  setStatus(simulation ? `${label} Simulating against the contract, nothing sent.` : `${label} Sending to Stellar testnet.`);
   document.querySelectorAll("button").forEach((b) => ((b as HTMLButtonElement).disabled = true));
   try {
     await fn();
@@ -369,7 +370,7 @@ $("verify-liabilities").onclick = () =>
     addRow(
       included && solvent ? "solvent" : "check",
       included && solvent ? "credited" : "partial",
-      `Operator epoch ${published.epoch}, already published on chain, owes ${xlm(BigInt(String(published.total)))} to ${published.count} operator accounts, pooled ${xlm(pooled)}. Operator account 2002 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}. Your browser demo balance is not in this epoch and is not verified here. It enters the next epoch after the operator syncs.`,
+      `Operator epoch ${published.epoch}, already published on chain, owes ${xlm(BigInt(String(published.total)))} to ${published.count} operator accounts, pooled ${xlm(pooled)} live, including visitor demo deposits after this epoch was published. Operator account 2002 balance ${xlm(BigInt(leaf.balance))} included in root: ${included}. Solvent: ${solvent}. Your browser demo balance is not in this epoch and is not verified here. It enters the next epoch after the operator syncs.`,
       proofDoc.txHash,
     );
     setStatus(
