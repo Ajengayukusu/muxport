@@ -14,7 +14,7 @@ node examples/treasurer-webhook.mjs --selftest
 cargo test --manifest-path contracts/vault/Cargo.toml
 ```
 
-Result: TypeScript compiler clean. 29 TypeScript tests pass,
+Result: TypeScript compiler clean. 38 TypeScript tests pass,
 11 SDK tests pass (including a real small testnet client.pay),
 treasurer webhook selftest passed, 35 contract tests pass.
 Total 84 passed (38 TypeScript, 11 SDK, 35 contract), 0 failed.
